@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AUTO_AIM_POWER_UP, AUTOPILOT_POWER_UP, PowerUpInventory, RING_REFACTOR_POWER_UP, selectPowerUpDrop } from '../src/gameplay/PowerUpInventory.ts'
+import { AUTO_AIM_POWER_UP, AUTOPILOT_POWER_UP, PowerUpInventory, QUICK_FIX_POWER_UP, RING_REFACTOR_POWER_UP, selectPowerUpDrop } from '../src/gameplay/PowerUpInventory.ts'
 import { GAME_CONFIG } from '../src/config/GameConfig.ts'
 
 test('power-up inventory holds one item and replaces an unused pickup', () => {
@@ -54,13 +54,15 @@ test('Autopilot displays PyCharm, lasts five seconds, and steers through rings f
   assert.equal(inventory.current, null)
 })
 
-test('enemy drops distribute both power-ups with equal probability', () => {
+test('enemy drops distribute all power-ups with equal probability', () => {
   assert.equal(selectPowerUpDrop(0), RING_REFACTOR_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.32), RING_REFACTOR_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.34), AUTOPILOT_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.65), AUTOPILOT_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.67), AUTO_AIM_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.99), AUTO_AIM_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.24), RING_REFACTOR_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.25), AUTOPILOT_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.49), AUTOPILOT_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.5), AUTO_AIM_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.74), AUTO_AIM_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.75), QUICK_FIX_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.99), QUICK_FIX_POWER_UP)
 })
 
 test('Auto Aim uses the Junie icon and directly targets enemies for five seconds', () => {

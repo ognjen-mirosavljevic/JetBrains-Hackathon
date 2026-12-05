@@ -24,6 +24,7 @@ export const GAME_CONFIG = {
   },
   powerUps: {
     ringsToStraighten: 4,
+    quickFixRestoreAmount: 20,
     autopilotDurationSeconds: 5,
     autopilotSteeringSeconds: 4,
     autopilotSteeringGain: 0.35,

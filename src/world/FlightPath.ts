@@ -99,6 +99,10 @@ export class BranchingFlightPath implements FlightPath {
     return fork && distance < fork.end ? fork : undefined
   }
 
+  isRouteSelectionPending(distance: number): boolean {
+    return this.forkAt(distance)?.branch === null
+  }
+
   steer(distance: number, offset: number): number {
     const limit = GAME_CONFIG.flight.horizontalMovementLimit
     const fork = this.forkAt(distance)

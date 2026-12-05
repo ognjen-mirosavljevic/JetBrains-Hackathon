@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
+import { getEnemyAttackInterval, getEnemyMaxCount, getEnemySpawnInterval } from '../gameplay/Progression.ts'
 import type { GameContext } from '../shared/GameContext.ts'
 import type { GameSystem } from '../shared/GameSystem.ts'
 import { Enemy } from './Enemy.ts'
@@ -84,9 +85,8 @@ export class CombatSystem implements GameSystem {
 
     const elapsedTime = context.state.elapsedTime
     if (elapsedTime >= this.nextSpawnTime) {
-      if (this.enemies.length < GAME_CONFIG.combat.enemyMaxCount) this.spawnEnemy()
-      const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
-      this.nextSpawnTime = elapsedTime + GAME_CONFIG.combat.enemySpawnInterval / settings.enemySpawnRateMultiplier
+      if (this.enemies.length < getEnemyMaxCount(elapsedTime)) this.spawnEnemy()
+      this.nextSpawnTime = elapsedTime + getEnemySpawnInterval(elapsedTime, context.state.difficulty)
     }
 
     for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
@@ -100,7 +100,7 @@ export class CombatSystem implements GameSystem {
 
       const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
       if (distanceAhead > 4 && distanceAhead <= GAME_CONFIG.combat.enemyAttackRange && enemy.attackCooldown === 0) {
-        enemy.beginAttack(settings.attackCooldown)
+        enemy.beginAttack(getEnemyAttackInterval(context.state.difficulty))
         this.fireEnemyProjectile(enemy, settings.attackDamage)
       }
     }
@@ -158,7 +158,6 @@ export class CombatSystem implements GameSystem {
       verticalOffset,
       settings.enemyHealthInHits,
     )
-    enemy.beginAttack(settings.attackCooldown)
     context.scene.add(enemy.object)
     this.enemies.push(enemy)
   }
@@ -199,7 +198,7 @@ export class CombatSystem implements GameSystem {
       this.shotDirection,
       GAME_CONFIG.combat.enemyProjectileSpeed,
       damage,
-      2.8,
+      GAME_CONFIG.combat.enemyProjectileLifetime,
     )
     this.projectiles.push(projectile)
     context.scene.add(projectile.mesh)
@@ -240,7 +239,12 @@ export class CombatSystem implements GameSystem {
     const enemy = this.enemies[index]
     if (!context || !enemy) return
     const score = GAME_CONFIG.combat.difficulty[context.state.difficulty].enemyPoints
-    context.events.emit('enemy-destroyed', { enemyId: enemy.id, score })
+    context.events.emit('enemy-destroyed', {
+      enemyId: enemy.id,
+      score,
+      position: enemy.object.position.clone(),
+      distance: enemy.distance,
+    })
     context.awardScore(score, 'enemy')
     this.removeEnemy(index)
   }

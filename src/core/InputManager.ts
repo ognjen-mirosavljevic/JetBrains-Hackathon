@@ -2,13 +2,28 @@ import { Vector2 } from 'three'
 
 const CONTROL_KEYS = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD'])
 
+const isEditableTarget = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select, [role="textbox"]'))
+
 export class InputManager {
   readonly movement = new Vector2()
   private readonly pressedKeys = new Set<string>()
   private listening = false
+  private powerUpActivationRequested = false
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'Space') {
+      if (isEditableTarget(event.target)) return
+      event.preventDefault()
+      if (!event.repeat) this.powerUpActivationRequested = true
+      return
+    }
     if (!CONTROL_KEYS.has(event.code)) return
+    if (isEditableTarget(event.target)) {
+      this.pressedKeys.delete(event.code)
+      this.refreshMovement()
+      return
+    }
     event.preventDefault()
     this.pressedKeys.add(event.code)
     this.refreshMovement()
@@ -16,6 +31,11 @@ export class InputManager {
 
   private readonly handleKeyUp = (event: KeyboardEvent): void => {
     if (!CONTROL_KEYS.has(event.code)) return
+    if (isEditableTarget(event.target)) {
+      this.pressedKeys.delete(event.code)
+      this.refreshMovement()
+      return
+    }
     event.preventDefault()
     this.pressedKeys.delete(event.code)
     this.refreshMovement()
@@ -34,6 +54,13 @@ export class InputManager {
   reset(): void {
     this.pressedKeys.clear()
     this.movement.set(0, 0)
+    this.powerUpActivationRequested = false
+  }
+
+  consumePowerUpActivation(): boolean {
+    const requested = this.powerUpActivationRequested
+    this.powerUpActivationRequested = false
+    return requested
   }
 
   dispose(): void {

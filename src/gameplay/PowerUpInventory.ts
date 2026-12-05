@@ -1,0 +1,76 @@
+import { GAME_CONFIG } from '../config/GameConfig.ts'
+
+export type PowerUpId = 'ring-refactor' | 'autopilot'
+
+export interface PowerUpActivationContext {
+  straightenNextRings(count: number): void
+  startAutopilot(steeringDurationSeconds: number): void
+}
+
+export interface PowerUpDefinition {
+  readonly id: PowerUpId
+  readonly name: string
+  readonly icon: string
+  readonly description: string
+  readonly durationSeconds: number
+  readonly shortcut?: string
+  activate(context: PowerUpActivationContext): void
+}
+
+export const RING_REFACTOR_POWER_UP: PowerUpDefinition = {
+  id: 'ring-refactor',
+  name: 'Ring Refactor',
+  icon: '/icons/intellij-idea.svg',
+  description: 'Aligns the next four rings with your aircraft.',
+  durationSeconds: 0,
+  shortcut: 'Space',
+  activate: (context) => context.straightenNextRings(4),
+}
+
+export const AUTOPILOT_POWER_UP: PowerUpDefinition = {
+  id: 'autopilot',
+  name: 'Autopilot',
+  icon: '/icons/pycharm.svg',
+  description: `Steers through rings automatically for ${GAME_CONFIG.powerUps.autopilotSteeringSeconds}s.`,
+  durationSeconds: GAME_CONFIG.powerUps.autopilotDurationSeconds,
+  shortcut: 'Space',
+  activate: (context) => context.startAutopilot(GAME_CONFIG.powerUps.autopilotSteeringSeconds),
+}
+
+export const POWER_UPS: readonly PowerUpDefinition[] = [RING_REFACTOR_POWER_UP, AUTOPILOT_POWER_UP]
+
+export function selectPowerUpDrop(randomValue = Math.random()): PowerUpDefinition {
+  const index = Math.min(POWER_UPS.length - 1, Math.floor(Math.max(0, randomValue) * POWER_UPS.length))
+  return POWER_UPS[index]!
+}
+
+export function getPowerUpDefinition(id: string): PowerUpDefinition {
+  return POWER_UPS.find((powerUp) => powerUp.id === id) ?? RING_REFACTOR_POWER_UP
+}
+
+export class PowerUpInventory {
+  private storedPowerUp: PowerUpDefinition | null = null
+
+  get current(): PowerUpDefinition | null {
+    return this.storedPowerUp
+  }
+
+  pickup(powerUp: PowerUpDefinition): PowerUpDefinition | null {
+    const replaced = this.storedPowerUp
+    this.storedPowerUp = powerUp
+    return replaced
+  }
+
+  activate(context: PowerUpActivationContext): PowerUpDefinition | null {
+    const powerUp = this.storedPowerUp
+    if (!powerUp) return null
+
+    powerUp.activate(context)
+    this.storedPowerUp = null
+    return powerUp
+  }
+
+  reset(): void {
+    this.storedPowerUp = null
+  }
+}

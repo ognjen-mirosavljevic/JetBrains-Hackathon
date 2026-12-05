@@ -2,6 +2,8 @@ import { Scene } from 'three'
 import { CombatSystem } from '../combat/CombatSystem.ts'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import { FuelSystem, applyFuelChange } from '../gameplay/FuelSystem.ts'
+import { getPowerUpDefinition, PowerUpInventory, selectPowerUpDrop, type PowerUpDefinition } from '../gameplay/PowerUpInventory.ts'
+import { getProgressionMultiplier } from '../gameplay/Progression.ts'
 import { Player } from '../player/Player.ts'
 import type { GameContext } from '../shared/GameContext.ts'
 import { TypedGameEventBus, type GameEventMap } from '../shared/GameEvents.ts'
@@ -23,7 +25,11 @@ export class Game {
   private readonly onRingAlignment: (onCourse: boolean) => void
   private readonly onCombatStatus: (score: number, health: number) => void
   private readonly onFuelStatus: (fuel: number) => void
-  private readonly onGameOver: (reason: GameEventMap['game-over']['reason']) => void
+  private readonly onGameOver: (reason: GameEventMap['game-over']['reason'], score: number, elapsedTime: number) => void
+  private readonly onElapsedTime: (elapsedTime: number) => void
+  private readonly onSpeed: (speed: number, fuelDrainPerSecond: number) => void
+  private readonly onPowerUpInventoryChange: (powerUp: PowerUpDefinition | null, justPickedUp: boolean) => void
+  private readonly powerUpInventory = new PowerUpInventory()
   private readonly events = new TypedGameEventBus()
   private readonly systems: Record<GameSystemPhase, GameSystem[]> = {
     'before-player': [],
@@ -49,6 +55,7 @@ export class Game {
   private readonly loop: GameLoop
   private readonly context: GameContext
   private flightProgressValue = 0
+  private autopilotRemaining = 0
   private previousRingAlignment: boolean | undefined
   private disposed = false
 
@@ -58,13 +65,19 @@ export class Game {
     onRingAlignment: (onCourse: boolean) => void = () => {},
     onCombatStatus: (score: number, health: number) => void = () => {},
     onFuelStatus: (fuel: number) => void = () => {},
-    onGameOver: (reason: GameEventMap['game-over']['reason']) => void = () => {},
+    onGameOver: (reason: GameEventMap['game-over']['reason'], score: number, elapsedTime: number) => void = () => {},
+    onElapsedTime: (elapsedTime: number) => void = () => {},
+    onSpeed: (speed: number, fuelDrainPerSecond: number) => void = () => {},
+    onPowerUpInventoryChange: (powerUp: PowerUpDefinition | null, justPickedUp: boolean) => void = () => {},
   ) {
     this.onRingsPassed = onRingsPassed
     this.onRingAlignment = onRingAlignment
     this.onCombatStatus = onCombatStatus
     this.onFuelStatus = onFuelStatus
     this.onGameOver = onGameOver
+    this.onElapsedTime = onElapsedTime
+    this.onSpeed = onSpeed
+    this.onPowerUpInventoryChange = onPowerUpInventoryChange
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -86,8 +99,15 @@ export class Game {
       consumeFuel: (amount) => this.consumeFuel(amount),
       restoreFuel: (amount) => this.restoreFuel(amount),
     }
+    this.events.on('enemy-destroyed', ({ position, distance }) => {
+      this.environment.spawnPowerUp(position, distance, selectPowerUpDrop().id)
+    })
     this.combat = new CombatSystem(this.renderer.instance.domElement, this.onCombatStatus)
-    this.fuelSystem = new FuelSystem((amount) => this.consumeFuel(amount))
+    this.fuelSystem = new FuelSystem(
+      (amount) => this.consumeFuel(amount),
+      () => this.state.speed / GAME_CONFIG.flight.forwardSpeed,
+      () => !(this.path instanceof BranchingFlightPath && this.path.isRouteSelectionPending(this.flightProgressValue)),
+    )
     this.registerSystem(this.combat)
     this.registerSystem(this.fuelSystem, 'before-player')
   }
@@ -97,7 +117,19 @@ export class Game {
     this.input.connect()
     window.addEventListener('resize', this.handleResize)
     this.reset()
+    this.state.lifecycle = 'main-menu'
     this.loop.start()
+  }
+
+  startSingleplayer(): void {
+    if (this.disposed) throw new Error('Cannot start a disposed game')
+    this.reset()
+  }
+
+  returnToMainMenu(): void {
+    if (this.disposed) return
+    this.reset()
+    this.state.lifecycle = 'main-menu'
   }
 
   registerSystem(system: GameSystem, phase: GameSystemPhase = 'gameplay'): () => void {
@@ -118,6 +150,7 @@ export class Game {
 
   reset(): void {
     this.flightProgressValue = 0
+    this.autopilotRemaining = 0
     this.state.score = 0
     this.state.ringsPassed = 0
     this.state.health = GAME_CONFIG.combat.playerMaxHealth
@@ -128,6 +161,7 @@ export class Game {
     this.state.remainingRoundTime = GAME_CONFIG.round.durationSeconds
     this.state.lifecycle = 'playing'
     this.input.reset()
+    this.powerUpInventory.reset()
     this.player.reset()
     if (this.path instanceof BranchingFlightPath) this.path.reset()
     Object.values(this.systems).flat().forEach((system) => system.reset())
@@ -140,6 +174,9 @@ export class Game {
     this.onRingsPassed(this.state.ringsPassed)
     this.onCombatStatus(this.state.score, this.state.health)
     this.onFuelStatus(this.state.fuel)
+    this.onElapsedTime(this.state.elapsedTime)
+    this.onSpeed(this.state.speed, this.fuelSystem.drainPerSecond)
+    this.onPowerUpInventoryChange(null, false)
   }
 
   dispose(): void {
@@ -157,13 +194,20 @@ export class Game {
 
   private readonly update = (deltaTime: number): void => {
     if (this.state.lifecycle !== 'playing') {
-      this.player.updateCrash(deltaTime)
+      if (this.state.lifecycle === 'game-over' || this.state.lifecycle === 'results') {
+        this.player.updateCrash(deltaTime)
+      }
       this.renderer.render(this.scene)
       return
     }
 
+    if (this.input.consumePowerUpActivation()) this.activatePowerUp()
+
     this.state.elapsedTime += deltaTime
     this.state.remainingRoundTime = Math.max(0, GAME_CONFIG.round.durationSeconds - this.state.elapsedTime)
+    this.onElapsedTime(this.state.elapsedTime)
+    this.state.speed = GAME_CONFIG.flight.forwardSpeed * getProgressionMultiplier(this.state.elapsedTime)
+    this.onSpeed(this.state.speed, this.fuelSystem.drainPerSecond)
     this.flightProgressValue += this.state.speed * deltaTime
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
@@ -173,16 +217,31 @@ export class Game {
       return
     }
 
-    this.player.update(this.path, this.flightProgressValue, this.input.movement, deltaTime)
-    const { points, onCourse, collectedRings } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
+    const movement = this.autopilotRemaining > 0
+      ? this.environment.getAutopilotMovement(this.flightProgressValue, this.player.worldPosition)
+      : this.input.movement
+    this.player.update(
+      this.path,
+      this.flightProgressValue,
+      movement,
+      deltaTime,
+      this.state.speed / GAME_CONFIG.flight.forwardSpeed,
+    )
+    if (this.autopilotRemaining > 0) this.autopilotRemaining = Math.max(0, this.autopilotRemaining - deltaTime)
+    const { points, onCourse, collectedRings, collectedPowerUps } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
     this.updateRingAlignment(onCourse)
     for (const ring of collectedRings) {
       this.events.emit('ring-collected', ring)
       this.restoreFuel(GAME_CONFIG.fuel.ringRestore)
     }
+    for (const pickup of collectedPowerUps) {
+      this.events.emit('power-up-collected', pickup)
+      this.powerUpInventory.pickup(getPowerUpDefinition(pickup.powerUpId))
+      this.onPowerUpInventoryChange(this.powerUpInventory.current, true)
+    }
     if (points > 0) {
       this.state.ringsPassed += points
-      this.awardScore(points, 'ring')
+      this.awardScore(points * GAME_CONFIG.scoring.ringBonusPoints, 'ring')
       this.onRingsPassed(this.state.ringsPassed)
     }
     this.cameraController.update(this.flightProgressValue, deltaTime, this.player.worldPosition)
@@ -197,6 +256,21 @@ export class Game {
     if (onCourse === this.previousRingAlignment) return
     this.previousRingAlignment = onCourse
     this.onRingAlignment(onCourse)
+  }
+
+  private activatePowerUp(): void {
+    const powerUp = this.powerUpInventory.activate({
+      straightenNextRings: (count) => {
+        this.environment.straightenUpcomingRings(count, this.flightProgressValue, this.player.worldPosition)
+      },
+      startAutopilot: (steeringDurationSeconds) => {
+        this.autopilotRemaining = steeringDurationSeconds
+      },
+    })
+    if (!powerUp) return
+
+    this.events.emit('power-up-activated', { powerUpId: powerUp.id })
+    this.onPowerUpInventoryChange(null, false)
   }
 
   private awardScore(amount: number, reason: string): void {
@@ -239,6 +313,6 @@ export class Game {
     this.state.lifecycle = 'game-over'
     this.player.startCrash()
     this.events.emit('game-over', { reason })
-    this.onGameOver(reason)
+    this.onGameOver(reason, this.state.score, this.state.elapsedTime)
   }
 }

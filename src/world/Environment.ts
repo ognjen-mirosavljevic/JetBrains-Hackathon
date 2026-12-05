@@ -1,17 +1,89 @@
-import { Group, Matrix4, Mesh, MeshStandardMaterial, Scene, TorusGeometry, Vector3 } from 'three'
+import { BoxGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RGBAFormat, Scene, SRGBColorSpace, TorusGeometry, UnsignedByteType, Vector2, Vector3 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
+import type { PowerUpId } from '../gameplay/PowerUpInventory.ts'
 import { CanyonScenery } from './CanyonScenery.ts'
 import { BranchingFlightPath, createFlightPathFrame, forkSpread, type FlightPath } from './FlightPath.ts'
 
 const HORIZONTAL_OFFSETS = [0, -7, 4, 10, -3, -10, 2, 8]
 const VERTICAL_OFFSETS = [0, 2.4, -2.5, 4.2, 1.2, -2.5, 4.4, 0.5]
 const RING_CLEARANCE = GAME_CONFIG.environment.ringRadius
+const QUESTION_MARK = ['00100', '00000', '00100', '00010', '00001', '10001', '01110']
+
+const createPowerUpTexture = (): DataTexture => {
+  const size = 128
+  const pixels = new Uint8Array(size * size * 4)
+  const glyphScale = 14
+  const glyphLeft = (size - 5 * glyphScale) / 2
+  const glyphTop = (size - QUESTION_MARK.length * glyphScale) / 2
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      let red = 255
+      let green = 181 + Math.round(46 * (1 - y / size))
+      let blue = 12 + Math.round(19 * y / size)
+      if (x < 5 || x >= size - 5 || y < 5 || y >= size - 5) {
+        red = 166
+        green = 75
+        blue = 5
+      } else if (x < 9 || x >= size - 9 || y < 9 || y >= size - 9) {
+        red = 255
+        green = 239
+        blue = 150
+      }
+
+      const column = Math.floor((x - glyphLeft) / glyphScale)
+      const row = Math.floor((y - glyphTop) / glyphScale)
+      let isGlyph = false
+      let isOutline = false
+      for (let rowOffset = -1; rowOffset <= 1; rowOffset += 1) {
+        for (let columnOffset = -1; columnOffset <= 1; columnOffset += 1) {
+          const neighborRow = row + rowOffset
+          const neighborColumn = column + columnOffset
+          if (QUESTION_MARK[neighborRow]?.[neighborColumn] !== '1') continue
+          if (rowOffset === 0 && columnOffset === 0) isGlyph = true
+          else isOutline = true
+        }
+      }
+      if (isOutline) {
+        red = 142
+        green = 58
+        blue = 8
+      }
+      if (isGlyph) {
+        red = 255
+        green = 255
+        blue = 239
+      }
+
+      const offset = (y * size + x) * 4
+      pixels[offset] = red
+      pixels[offset + 1] = green
+      pixels[offset + 2] = blue
+      pixels[offset + 3] = 255
+    }
+  }
+
+  const texture = new DataTexture(pixels, size, size, RGBAFormat, UnsignedByteType)
+  texture.colorSpace = SRGBColorSpace
+  texture.needsUpdate = true
+  return texture
+}
 
 interface BonusRing {
   readonly mesh: Mesh<TorusGeometry, MeshStandardMaterial>
   distance: number
+  index: number
   passed: boolean
   passedAt: number
+  easyOffset: { horizontal: number; vertical: number } | null
+}
+
+interface PowerUpPickup {
+  readonly mesh: Mesh<BoxGeometry, MeshStandardMaterial>
+  active: boolean
+  distance: number
+  sequence: number
+  powerUpId: PowerUpId
 }
 
 export class Environment {
@@ -24,7 +96,15 @@ export class Environment {
   private readonly ringMatrix = new Matrix4()
   private readonly previousPosition = new Vector3()
   private readonly crossing = new Vector3()
+  private readonly powerUpSegment = new Vector3()
+  private readonly powerUpNearest = new Vector3()
+  private readonly autopilotMovement = new Vector2()
   private readonly ringGeometry = new TorusGeometry(GAME_CONFIG.environment.ringRadius, 0.19, 12, 52)
+  private readonly powerUpGeometry = new BoxGeometry(2.4, 2.4, 2.4)
+  private readonly powerUpTexture = createPowerUpTexture()
+  private readonly powerUpMaterial = new MeshStandardMaterial({
+    color: 0xffffff, map: this.powerUpTexture, emissive: 0x754000, emissiveIntensity: 0.3, roughness: 0.3, metalness: 0.04,
+  })
   private readonly ringMaterial = new MeshStandardMaterial({
     color: 0xfaa739, emissive: 0xff960f, emissiveIntensity: 1.2, roughness: 0.32, metalness: 0.26,
   })
@@ -35,7 +115,10 @@ export class Environment {
     color: 0x96ffd9, emissive: 0x54f2a4, emissiveIntensity: 1.4,
   })
   private readonly rings: BonusRing[] = []
-  private nextRingDistance: number = GAME_CONFIG.environment.ringSpacing
+  private readonly powerUpPickups: PowerUpPickup[] = []
+  private nextRingDistance: number = GAME_CONFIG.environment.ringFirstDistance
+  private nextRingIndex = 0
+  private nextPowerUpSequence = 0
   private hasPreviousPosition = false
 
   constructor(scene: Scene, path: FlightPath) {
@@ -45,8 +128,9 @@ export class Environment {
     this.scenery = new CanyonScenery(scene, this.root, path)
     for (let index = 0; index < GAME_CONFIG.environment.ringAheadCount; index += 1) {
       const mesh = new Mesh(this.ringGeometry, this.ringMaterial)
+      mesh.name = 'collectible-ring'
       mesh.visible = false
-      this.rings.push({ mesh, distance: 0, passed: false, passedAt: 0 })
+      this.rings.push({ mesh, distance: 0, index: 0, passed: false, passedAt: 0, easyOffset: null })
       this.root.add(mesh)
     }
   }
@@ -57,10 +141,31 @@ export class Environment {
     this.hasPreviousPosition = false
   }
 
+  spawnPowerUp(position: Vector3, distance: number, powerUpId: PowerUpId = 'ring-refactor'): void {
+    let pickup = this.powerUpPickups.find((candidate) => !candidate.active)
+    if (!pickup && this.powerUpPickups.length < GAME_CONFIG.environment.powerUpPoolSize) {
+      const mesh = new Mesh(this.powerUpGeometry, this.powerUpMaterial)
+      mesh.name = 'power-up-pickup'
+      this.root.add(mesh)
+      pickup = { mesh, active: false, distance: 0, sequence: 0, powerUpId }
+      this.powerUpPickups.push(pickup)
+    }
+    pickup ??= this.powerUpPickups.reduce((oldest, candidate) => candidate.sequence < oldest.sequence ? candidate : oldest)
+    pickup.active = true
+    pickup.distance = distance
+    pickup.sequence = this.nextPowerUpSequence++
+    pickup.powerUpId = powerUpId
+    pickup.mesh.position.copy(position)
+    pickup.mesh.rotation.set(0, 0, 0)
+    pickup.mesh.userData.flightDistance = distance
+    pickup.mesh.visible = true
+  }
+
   update(progress: number, playerPosition: Vector3, elapsedTime: number): {
     points: number
     onCourse: boolean
     collectedRings: { ringId: string; position: Vector3 }[]
+    collectedPowerUps: { powerUpId: string; position: Vector3 }[]
   } {
     this.scenery.update(progress, playerPosition, elapsedTime)
     const canyon = this.path instanceof BranchingFlightPath ? this.path : null
@@ -71,23 +176,38 @@ export class Environment {
     const playerVertical = this.crossing.dot(this.playerFrame.up) - GAME_CONFIG.flight.playerBaseHeight
     let points = 0
     const collectedRings: { ringId: string; position: Vector3 }[] = []
+    const collectedPowerUps: { powerUpId: string; position: Vector3 }[] = []
+
+    for (const pickup of this.powerUpPickups) {
+      if (!pickup.active) continue
+      if (progress - pickup.distance > ringSpacing) {
+        pickup.active = false
+        pickup.mesh.visible = false
+        continue
+      }
+
+      pickup.mesh.rotation.y = elapsedTime * 0.9
+      pickup.mesh.rotation.x = Math.sin(elapsedTime * 1.3) * 0.06
+      if (this.hasPreviousPosition && this.crossedPowerUp(pickup, playerPosition)) {
+        collectedPowerUps.push({ powerUpId: pickup.powerUpId, position: pickup.mesh.position.clone() })
+        pickup.active = false
+        pickup.mesh.visible = false
+      }
+    }
 
     for (const ring of this.rings) {
       if (ring.distance === 0 || progress - ring.distance > ringSpacing * 0.55) {
-        do {
-          ring.distance = this.nextRingDistance
-          this.nextRingDistance += ringSpacing
-          const fork = canyon?.forkAt(ring.distance)
-          // Leave the entrances and exits of the three channels clear.
-          if (!fork || forkSpread(fork, ring.distance) >= 48) break
-        } while (true)
+        ring.distance = this.findNextRingDistance(canyon)
+        ring.index = this.nextRingIndex
+        this.nextRingIndex += 1
+        this.nextRingDistance = ring.distance + ringSpacing
         ring.passed = false
         ring.passedAt = 0
+        ring.easyOffset = null
         ring.mesh.material = this.ringMaterial
       }
 
       ring.mesh.visible = (!ring.passed || elapsedTime - ring.passedAt < 0.35)
-        && canyon?.forkAt(ring.distance)?.branch !== null
       if (!ring.mesh.visible) continue
 
       this.placeRing(ring)
@@ -108,9 +228,9 @@ export class Environment {
 
       targetRing = ring
       nextRingDistance = ring.distance
-      const offset = (ring.distance / ringSpacing - 1) % HORIZONTAL_OFFSETS.length
-      const horizontalDistance = playerHorizontal - HORIZONTAL_OFFSETS[offset]!
-      const verticalDistance = playerVertical - VERTICAL_OFFSETS[offset]!
+      const offset = ring.index % HORIZONTAL_OFFSETS.length
+      const horizontalDistance = playerHorizontal - (ring.easyOffset?.horizontal ?? HORIZONTAL_OFFSETS[offset]!)
+      const verticalDistance = playerVertical - (ring.easyOffset?.vertical ?? VERTICAL_OFFSETS[offset]!)
       onCourse = horizontalDistance * horizontalDistance + verticalDistance * verticalDistance <= RING_CLEARANCE * RING_CLEARANCE
     }
 
@@ -123,15 +243,65 @@ export class Environment {
 
     this.previousPosition.copy(playerPosition)
     this.hasPreviousPosition = true
-    return { points, onCourse, collectedRings }
+    return { points, onCourse, collectedRings, collectedPowerUps }
+  }
+
+  straightenUpcomingRings(count: number, progress: number, playerPosition: Vector3): number {
+    const safeCount = Math.max(0, Math.floor(count))
+    if (safeCount === 0) return 0
+
+    this.path.sample(progress, this.playerFrame)
+    this.crossing.copy(playerPosition).sub(this.playerFrame.position)
+    const horizontal = this.crossing.dot(this.playerFrame.right)
+    const vertical = this.crossing.dot(this.playerFrame.up) - GAME_CONFIG.flight.playerBaseHeight
+    const upcoming = this.rings
+      .filter((ring) => ring.distance > progress && !ring.passed)
+      .sort((left, right) => left.distance - right.distance)
+      .slice(0, safeCount)
+
+    for (const ring of upcoming) {
+      ring.easyOffset = { horizontal, vertical }
+      this.placeRing(ring)
+    }
+    return upcoming.length
+  }
+
+  getAutopilotMovement(progress: number, playerPosition: Vector3): Vector2 {
+    this.path.sample(progress, this.playerFrame)
+    this.crossing.copy(playerPosition).sub(this.playerFrame.position)
+    const playerHorizontal = this.crossing.dot(this.playerFrame.right)
+    const playerVertical = this.crossing.dot(this.playerFrame.up) - GAME_CONFIG.flight.playerBaseHeight
+    let targetRing: BonusRing | undefined
+    for (const ring of this.rings) {
+      if (!ring.mesh.visible || ring.passed || ring.distance < progress) continue
+      if (!targetRing || ring.distance < targetRing.distance) targetRing = ring
+    }
+    if (!targetRing) return this.autopilotMovement.set(0, 0)
+
+    this.path.sample(targetRing.distance, this.frame)
+    this.crossing.copy(targetRing.mesh.position).sub(this.frame.position)
+    const targetHorizontal = this.crossing.dot(this.frame.right)
+    const targetVertical = this.crossing.dot(this.frame.up) - GAME_CONFIG.flight.playerBaseHeight
+    const gain = GAME_CONFIG.powerUps.autopilotSteeringGain
+    return this.autopilotMovement.set(
+      MathUtils.clamp((targetHorizontal - playerHorizontal) * gain, -1, 1),
+      MathUtils.clamp((targetVertical - playerVertical) * gain, -1, 1),
+    )
   }
 
   reset(): void {
     this.scenery.reset()
-    this.nextRingDistance = GAME_CONFIG.environment.ringSpacing
+    this.nextRingDistance = GAME_CONFIG.environment.ringFirstDistance
+    this.nextRingIndex = 0
+    this.nextPowerUpSequence = 0
     this.hasPreviousPosition = false
+    for (const pickup of this.powerUpPickups) {
+      pickup.active = false
+      pickup.mesh.visible = false
+    }
     for (const ring of this.rings) {
       ring.distance = 0
+      ring.easyOffset = null
       ring.mesh.visible = false
     }
   }
@@ -140,6 +310,9 @@ export class Environment {
     this.scenery.dispose()
     this.root.removeFromParent()
     this.ringGeometry.dispose()
+    this.powerUpGeometry.dispose()
+    this.powerUpTexture.dispose()
+    this.powerUpMaterial.dispose()
     this.ringMaterial.dispose()
     this.onCourseMaterial.dispose()
     this.passedMaterial.dispose()
@@ -147,13 +320,37 @@ export class Environment {
 
   private placeRing(ring: BonusRing): void {
     this.path.sample(ring.distance, this.frame)
-    const offset = (ring.distance / GAME_CONFIG.environment.ringSpacing - 1) % HORIZONTAL_OFFSETS.length
+    ring.mesh.userData.flightDistance = ring.distance
+    const offset = ring.index % HORIZONTAL_OFFSETS.length
+    const horizontal = ring.easyOffset?.horizontal ?? HORIZONTAL_OFFSETS[offset]!
+    const vertical = ring.easyOffset?.vertical ?? VERTICAL_OFFSETS[offset]!
     ring.mesh.position.copy(this.frame.position)
-      .addScaledVector(this.frame.right, HORIZONTAL_OFFSETS[offset]!)
-      .addScaledVector(this.frame.up, GAME_CONFIG.flight.playerBaseHeight + VERTICAL_OFFSETS[offset]!)
+      .addScaledVector(this.frame.right, horizontal)
+      .addScaledVector(this.frame.up, GAME_CONFIG.flight.playerBaseHeight + vertical)
     this.backward.copy(this.frame.tangent).negate()
     this.ringMatrix.makeBasis(this.frame.right, this.frame.up, this.backward)
     ring.mesh.quaternion.setFromRotationMatrix(this.ringMatrix)
+  }
+
+  private findNextRingDistance(canyon: BranchingFlightPath | null): number {
+    const { ringSpacing, ringForkEntryOffset, ringForkExitOffset, ringForkMinimumSpread } = GAME_CONFIG.environment
+    let distance = this.nextRingDistance
+
+    while (true) {
+      const fork = canyon?.forkAt(distance)
+      if (!fork) return distance
+
+      if (forkSpread(fork, distance) >= ringForkMinimumSpread) return distance
+
+      if (distance < fork.start + ringForkEntryOffset) {
+        const entryDistance = fork.start + ringForkEntryOffset
+        if (forkSpread(fork, entryDistance) >= ringForkMinimumSpread) return entryDistance
+      }
+
+      if (distance > fork.end - ringForkExitOffset) return fork.end + ringForkExitOffset
+
+      distance += ringSpacing
+    }
   }
 
   private crossedRing(ring: BonusRing, position: Vector3): boolean {
@@ -164,5 +361,18 @@ export class Environment {
 
     this.crossing.copy(this.previousPosition).lerp(position, -before / (after - before)).sub(ring.mesh.position)
     return this.crossing.lengthSq() <= RING_CLEARANCE * RING_CLEARANCE
+  }
+
+  private crossedPowerUp(pickup: PowerUpPickup, position: Vector3): boolean {
+    this.powerUpSegment.subVectors(position, this.previousPosition)
+    const segmentLengthSquared = this.powerUpSegment.lengthSq()
+    if (segmentLengthSquared === 0) return false
+
+    const segmentPosition = this.crossing.subVectors(pickup.mesh.position, this.previousPosition)
+    const nearestPointRatio = Math.max(0, Math.min(1, segmentPosition.dot(this.powerUpSegment) / segmentLengthSquared))
+    this.powerUpNearest.copy(this.previousPosition).addScaledVector(this.powerUpSegment, nearestPointRatio)
+    this.crossing.subVectors(this.powerUpNearest, pickup.mesh.position)
+    const radius = GAME_CONFIG.environment.powerUpPickupRadius
+    return this.crossing.lengthSq() <= radius * radius
   }
 }

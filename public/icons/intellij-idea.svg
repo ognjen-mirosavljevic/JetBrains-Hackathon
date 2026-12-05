@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="IntelliJ IDEA">
+  <defs>
+    <linearGradient id="idea-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff8b3d"/>
+      <stop offset="0.48" stop-color="#d849a7"/>
+      <stop offset="1" stop-color="#5b4bdb"/>
+    </linearGradient>
+    <linearGradient id="idea-panel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#28234f"/>
+      <stop offset="1" stop-color="#17152f"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="url(#idea-bg)"/>
+  <path d="M3 19 18 3h16L10 28z" fill="#ffb84d" opacity=".95"/>
+  <path d="m61 42-19 19H26l25-25z" fill="#28c8d8"/>
+  <rect x="12" y="13" width="40" height="38" rx="6" fill="url(#idea-panel)"/>
+  <path d="M21 23h5v17h-5zM32 23h5v12c0 4-2 6-6 6-3 0-5-1-6-3l3-3c1 1 2 2 3 2s2-1 2-2z" fill="#fff"/>
+  <path d="M21 44h22" stroke="#9b91ff" stroke-width="2" stroke-linecap="round"/>
+</svg>

@@ -2,9 +2,11 @@ import type { Vector3 } from 'three'
 import type { Difficulty } from './Difficulty.ts'
 
 export interface GameEventMap {
-  'enemy-destroyed': { readonly enemyId: string; readonly score: number }
+  'enemy-destroyed': { readonly enemyId: string; readonly score: number; readonly position: Vector3; readonly distance: number }
   'player-damaged': { readonly amount: number; readonly sourceId?: string }
   'ring-collected': { readonly ringId: string; readonly position: Vector3 }
+  'power-up-collected': { readonly powerUpId: string; readonly position: Vector3 }
+  'power-up-activated': { readonly powerUpId: string }
   'fuel-restored': { readonly amount: number }
   'score-awarded': { readonly amount: number; readonly reason: string }
   'difficulty-changed': { readonly difficulty: Difficulty }

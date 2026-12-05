@@ -7,13 +7,26 @@ export function applyFuelChange(fuel: number, amount: number): number {
 
 export class FuelSystem implements GameSystem {
   private readonly consumeFuel: (amount: number) => void
+  private readonly getDrainMultiplier: () => number
+  private readonly shouldDrainFuel: () => boolean
 
-  constructor(consumeFuel: (amount: number) => void) {
+  constructor(
+    consumeFuel: (amount: number) => void,
+    getDrainMultiplier: () => number = () => 1,
+    shouldDrainFuel: () => boolean = () => true,
+  ) {
     this.consumeFuel = consumeFuel
+    this.getDrainMultiplier = getDrainMultiplier
+    this.shouldDrainFuel = shouldDrainFuel
+  }
+
+  get drainPerSecond(): number {
+    return this.shouldDrainFuel() ? GAME_CONFIG.fuel.drainPerSecond * this.getDrainMultiplier() : 0
   }
 
   update(deltaTime: number): void {
-    if (deltaTime > 0) this.consumeFuel(GAME_CONFIG.fuel.drainPerSecond * deltaTime)
+    const drainPerSecond = this.drainPerSecond
+    if (deltaTime > 0 && drainPerSecond > 0) this.consumeFuel(drainPerSecond * deltaTime)
   }
 
   reset(): void {}

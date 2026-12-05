@@ -7,6 +7,8 @@ export class Projectile {
   readonly owner: ProjectileOwner
   readonly damage: number
   readonly previousPosition = new Vector3()
+  private readonly forwardAxis = new Vector3(0, 0, 1)
+  private readonly unitDirection = new Vector3()
   private readonly velocity: Vector3
   private readonly segment = new Vector3()
   private readonly toCenter = new Vector3()
@@ -26,9 +28,16 @@ export class Projectile {
     this.owner = owner
     this.damage = damage
     this.remainingLife = lifetime
+    this.unitDirection.copy(direction).normalize()
     this.velocity = direction.clone().multiplyScalar(speed)
     this.mesh = new Mesh(geometry, material)
     this.mesh.position.copy(position)
+    this.mesh.scale.set(
+      owner === 'enemy' ? 0.9 : 0.7,
+      owner === 'enemy' ? 0.9 : 0.7,
+      owner === 'enemy' ? 5 : 2.8,
+    )
+    this.mesh.quaternion.setFromUnitVectors(this.forwardAxis, this.unitDirection)
     this.previousPosition.copy(position)
     this.mesh.name = `${owner}-projectile`
   }

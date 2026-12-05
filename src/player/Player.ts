@@ -43,10 +43,11 @@ export class Player {
     this.createAircraft()
   }
 
-  update(path: FlightPath, progress: number, movement: Vector2, deltaTime: number): void {
-    const velocityAlpha = 1 - Math.exp(-GAME_CONFIG.player.movementResponsiveness * deltaTime)
-    this.velocity.x += (movement.x * GAME_CONFIG.player.movementSpeed - this.velocity.x) * velocityAlpha
-    this.velocity.y += (movement.y * GAME_CONFIG.player.movementSpeed - this.velocity.y) * velocityAlpha
+  update(path: FlightPath, progress: number, movement: Vector2, deltaTime: number, speedMultiplier = 1): void {
+    const movementSpeed = GAME_CONFIG.player.movementSpeed * speedMultiplier
+    const velocityAlpha = 1 - Math.exp(-GAME_CONFIG.player.movementResponsiveness * speedMultiplier * deltaTime)
+    this.velocity.x += (movement.x * movementSpeed - this.velocity.x) * velocityAlpha
+    this.velocity.y += (movement.y * movementSpeed - this.velocity.y) * velocityAlpha
     const canyon = path instanceof BranchingFlightPath ? path : null
     const lateral = this.offset.x + this.velocity.x * deltaTime
     const limit = GAME_CONFIG.flight.horizontalMovementLimit
@@ -74,7 +75,7 @@ export class Player {
     )
     this.tiltOrientation.setFromEuler(this.tiltEuler)
     this.targetOrientation.copy(this.baseOrientation).multiply(this.tiltOrientation)
-    const rotationAlpha = 1 - Math.exp(-GAME_CONFIG.player.rotationResponsiveness * deltaTime)
+    const rotationAlpha = 1 - Math.exp(-GAME_CONFIG.player.rotationResponsiveness * speedMultiplier * deltaTime)
     this.object.quaternion.slerp(this.targetOrientation, rotationAlpha)
     this.forwardDirection.copy(this.pathFrame.tangent)
   }

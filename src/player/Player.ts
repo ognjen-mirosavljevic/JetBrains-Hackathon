@@ -1,20 +1,24 @@
 import {
   BoxGeometry,
   BufferGeometry,
-  ConeGeometry,
   CylinderGeometry,
   DoubleSide,
   Euler,
+  ExtrudeGeometry,
   Group,
+  LatheGeometry,
+  MathUtils,
   Matrix4,
   Mesh,
   MeshStandardMaterial,
   Quaternion,
+  Shape,
+  SphereGeometry,
   Vector2,
   Vector3,
 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
-import { createFlightPathFrame, type FlightPath } from '../world/FlightPath.ts'
+import { BranchingFlightPath, createFlightPathFrame, type FlightPath } from '../world/FlightPath.ts'
 
 export class Player {
   readonly object = new Group()
@@ -41,17 +45,22 @@ export class Player {
     const velocityAlpha = 1 - Math.exp(-GAME_CONFIG.player.movementResponsiveness * deltaTime)
     this.velocity.x += (movement.x * GAME_CONFIG.player.movementSpeed - this.velocity.x) * velocityAlpha
     this.velocity.y += (movement.y * GAME_CONFIG.player.movementSpeed - this.velocity.y) * velocityAlpha
-    this.offset.x = Math.max(-GAME_CONFIG.flight.horizontalMovementLimit, Math.min(GAME_CONFIG.flight.horizontalMovementLimit, this.offset.x + this.velocity.x * deltaTime))
-    this.offset.y = Math.max(
+    const canyon = path instanceof BranchingFlightPath ? path : null
+    const lateral = this.offset.x + this.velocity.x * deltaTime
+    const limit = GAME_CONFIG.flight.horizontalMovementLimit
+    this.offset.x = canyon ? canyon.steer(progress, lateral) : MathUtils.clamp(lateral, -limit, limit)
+    this.offset.y = MathUtils.clamp(
+      this.offset.y + this.velocity.y * deltaTime,
       GAME_CONFIG.flight.minimumVerticalMovementOffset,
-      Math.min(GAME_CONFIG.flight.maximumVerticalMovementOffset, this.offset.y + this.velocity.y * deltaTime),
+      GAME_CONFIG.flight.maximumVerticalMovementOffset,
     )
 
     path.sample(progress, this.pathFrame)
     this.object.position
       .copy(this.pathFrame.position)
-      .addScaledVector(this.pathFrame.right, this.offset.x)
       .addScaledVector(this.pathFrame.up, GAME_CONFIG.flight.playerBaseHeight + this.offset.y)
+    if (canyon) this.object.position.x += this.offset.x
+    else this.object.position.addScaledVector(this.pathFrame.right, this.offset.x)
 
     this.backward.copy(this.pathFrame.tangent).negate()
     this.orientationMatrix.makeBasis(this.pathFrame.right, this.pathFrame.up, this.backward)
@@ -59,7 +68,7 @@ export class Player {
     this.tiltEuler.set(
       movement.y * GAME_CONFIG.player.maxPitchRadians,
       0,
-      -movement.x * GAME_CONFIG.player.maxBankRadians,
+      -movement.x * GAME_CONFIG.player.maxBankRadians - this.pathFrame.tangent.x * 0.28,
     )
     this.tiltOrientation.setFromEuler(this.tiltEuler)
     this.targetOrientation.copy(this.baseOrientation).multiply(this.tiltOrientation)
@@ -73,6 +82,7 @@ export class Player {
     this.velocity.set(0, 0)
     this.object.position.set(0, GAME_CONFIG.flight.playerBaseHeight, 0)
     this.object.quaternion.identity()
+    this.forwardDirection.set(0, 0, -1)
   }
 
   dispose(): void {
@@ -82,31 +92,42 @@ export class Player {
   }
 
   private createAircraft(): void {
-    const fuselageMaterial = this.material(0xe8f5ff, 0.35, 0.55)
-    const darkMaterial = this.material(0x10223b, 0.7, 0.32)
-    const accentMaterial = this.material(0xff3dbf, 0.25, 0.5, 0xff149c)
+    const fuselageMaterial = this.material(0xfff1df, 0.32, 0.26)
+    const darkMaterial = this.material(0x142b37, 0.32, 0.34)
+    const accentMaterial = this.material(0xf78b32, 0.34, 0.28)
     const glowMaterial = this.material(0x77e8ff, 0.15, 0.45, 0x24c8ff)
 
-    const fuselageGeometry = this.geometry(new ConeGeometry(0.78, 4.8, 8))
+    const fuselageProfile = [[0, -2.24], [0.25, -2.24], [0.42, -1.63], [0.61, -0.54], [0.57, 0.54], [0.43, 1.43], [0.21, 2.02], [0, 2.42]]
+    const fuselageGeometry = this.geometry(new LatheGeometry(fuselageProfile.map(([radius, length]) => new Vector2(radius, length)), 12))
     fuselageGeometry.rotateX(-Math.PI / 2)
     const fuselage = new Mesh(fuselageGeometry, fuselageMaterial)
-    fuselage.position.z = -0.25
 
-    const cockpitGeometry = this.geometry(new ConeGeometry(0.48, 1.55, 8))
-    cockpitGeometry.rotateX(-Math.PI / 2)
+    const cockpitGeometry = this.geometry(new SphereGeometry(0.52, 12, 8))
     const cockpit = new Mesh(cockpitGeometry, darkMaterial)
-    cockpit.scale.set(1, 0.58, 1)
-    cockpit.position.set(0, 0.48, -0.72)
+    cockpit.scale.set(0.86, 0.68, 1.85)
+    cockpit.position.set(0, 0.48, -0.8)
 
-    const wingGeometry = this.geometry(new BoxGeometry(5.8, 0.12, 1.45))
+    const wing = new Shape([
+      new Vector2(-0.52, 0.92), new Vector2(0.52, 0.92), new Vector2(2.98, -0.53),
+      new Vector2(2.91, -0.97), new Vector2(0.68, -0.78), new Vector2(-0.68, -0.78),
+      new Vector2(-2.91, -0.97), new Vector2(-2.98, -0.53),
+    ])
+    const wingGeometry = this.geometry(new ExtrudeGeometry(wing, { depth: 0.12, bevelEnabled: false }))
+    wingGeometry.rotateX(-Math.PI / 2)
     const wings = new Mesh(wingGeometry, fuselageMaterial)
-    wings.position.z = 0.2
-    wings.rotation.y = 0.06
+    wings.position.y = -0.07
 
-    const tailGeometry = this.geometry(new BoxGeometry(0.12, 1.35, 1.05))
+    const wingtipGeometry = this.geometry(new BoxGeometry(0.33, 0.13, 0.31))
+    const leftWingtip = new Mesh(wingtipGeometry, accentMaterial)
+    const rightWingtip = leftWingtip.clone()
+    leftWingtip.position.set(-2.77, 0, 0.73)
+    rightWingtip.position.set(2.77, 0, 0.73)
+
+    const fin = new Shape([new Vector2(0, 0), new Vector2(1.24, 0), new Vector2(1.05, 1.08), new Vector2(0.74, 1.08)])
+    const tailGeometry = this.geometry(new ExtrudeGeometry(fin, { depth: 0.12, bevelEnabled: false }))
+    tailGeometry.rotateY(-Math.PI / 2)
     const tail = new Mesh(tailGeometry, accentMaterial)
-    tail.position.set(0, 0.58, 1.35)
-    tail.rotation.x = -0.16
+    tail.position.set(0.06, 0.29, 0.85)
 
     const engineGeometry = this.geometry(new CylinderGeometry(0.22, 0.32, 1.15, 12))
     engineGeometry.rotateX(Math.PI / 2)
@@ -122,7 +143,7 @@ export class Player {
     leftExhaust.position.set(-1.45, -0.05, 1.32)
     rightExhaust.position.set(1.45, -0.05, 1.32)
 
-    this.object.add(fuselage, cockpit, wings, tail, leftEngine, rightEngine, leftExhaust, rightExhaust)
+    this.object.add(fuselage, cockpit, wings, leftWingtip, rightWingtip, tail, leftEngine, rightEngine, leftExhaust, rightExhaust)
     this.object.scale.setScalar(0.72)
   }
 

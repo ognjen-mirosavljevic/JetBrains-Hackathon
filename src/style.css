@@ -1,96 +1,127 @@
 :root {
-  font-family: Inter, system-ui, sans-serif;
-  color: #f4f8ff;
-  background: #030711;
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  color: #fff9ed;
+  background: #193c40;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
 
 * { box-sizing: border-box; }
 html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
-body { min-width: 320px; }
 .game-shell, .game-viewport, .game-viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .game-viewport canvas { display: block; }
 
 .game-vignette {
   position: absolute;
   inset: 0;
+  background: linear-gradient(180deg, #10252f67, transparent 23%, transparent 75%, #0e252b88);
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(3, 7, 17, .38), transparent 23%, transparent 72%, rgba(3, 7, 17, .68)), radial-gradient(circle at center, transparent 52%, rgba(1, 4, 12, .62) 115%);
+}
+
+.game-brand, .flight-status {
+  position: absolute;
+  top: clamp(18px, 3vw, 42px);
+  pointer-events: none;
 }
 
 .game-brand {
-  position: absolute;
-  top: clamp(20px, 4vw, 44px);
-  left: clamp(20px, 4vw, 56px);
-  display: grid;
-  gap: 4px;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, .55);
-  pointer-events: none;
+  left: clamp(18px, 3.5vw, 52px);
+  text-shadow: 0 2px 20px #26373ba6;
 }
 
-.game-brand__eyebrow, .flight-status__label, .controls-hint { font-family: 'JetBrains Mono', ui-monospace, monospace; letter-spacing: .18em; }
-.game-brand__eyebrow { color: #68e1ff; font-size: 10px; font-weight: 700; }
-.game-brand strong { font-size: clamp(19px, 2.4vw, 32px); font-weight: 800; letter-spacing: -.04em; }
+.game-brand h1 {
+  margin: 0;
+  font-size: clamp(22px, 3.2vw, 48px);
+  font-weight: 850;
+  font-style: italic;
+  letter-spacing: -0.065em;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+
+.game-brand h1 span { color: #ffcc82; }
+
+.flight-status, .controls-hint {
+  border: 1px solid #ffffff2e;
+  background: #132f38b5;
+  box-shadow: 0 4px 20px #172c3340;
+  backdrop-filter: blur(10px);
+}
 
 .flight-status {
-  position: absolute;
-  top: clamp(20px, 4vw, 44px);
-  right: clamp(20px, 4vw, 56px);
+  right: clamp(18px, 3.5vw, 52px);
   display: grid;
   justify-items: end;
-  gap: 3px;
-  padding: 12px 14px;
-  border-right: 2px solid #ff4bd8;
-  background: linear-gradient(90deg, transparent, rgba(4, 11, 28, .58));
-  text-shadow: 0 2px 16px #02040a;
-  pointer-events: none;
+  gap: 4px;
+  min-width: 108px;
+  padding: 11px 14px;
+  border-radius: 12px;
 }
 
-.flight-status__label { color: #ff73df; font-size: 9px; }
-.flight-status > strong { font-size: 13px; letter-spacing: .08em; }
-.flight-status__speed { margin-top: 5px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 21px; font-weight: 700; }
-.flight-status__speed small { color: #8da2bf; font-size: 9px; }
-.flight-status__rings { display: grid; justify-items: end; gap: 3px; margin-top: 9px; }
-.flight-status__rings strong { color: #68e1ff; font-size: 22px; line-height: 1; }
+.flight-status__label {
+  color: #f4dfc6;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.flight-status strong { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
 
 .ring-pass-indicator {
   position: absolute;
-  top: 50%;
-  left: clamp(20px, 4vw, 56px);
-  width: 16px;
-  height: 16px;
-  transform: translateY(-50%) rotate(45deg);
-  border: 1px solid rgba(104, 225, 255, .55);
-  background: rgba(4, 17, 31, .75);
-  box-shadow: 0 0 16px rgba(50, 197, 255, .16);
-  pointer-events: none;
+  right: 14px;
+  top: calc(100% + 7px);
+  color: #ffddab;
+  font-size: 20px;
+  font-weight: 800;
+  text-shadow: 0 2px 8px #1b3035;
+  opacity: 0;
 }
-.ring-pass-indicator.is-active { animation: ring-pass-flash 2.5s ease-out both; }
-.ring-pass-indicator__text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 
-@keyframes ring-pass-flash {
-  0%, 15% { border-color: #d3ffe0; background: #45f779; box-shadow: 0 0 12px #45f779, 0 0 32px rgba(69, 247, 121, .8); }
-  100% { border-color: rgba(104, 225, 255, .55); background: rgba(4, 17, 31, .75); box-shadow: 0 0 16px rgba(50, 197, 255, .16); }
+.ring-pass-indicator.is-active { animation: bonus-pop 1.5s ease-out both; }
+
+@keyframes bonus-pop {
+  0% { opacity: 0; transform: translateY(8px); }
+  12%, 60% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-4px); }
 }
 
 .controls-hint {
   position: absolute;
   left: 50%;
-  bottom: clamp(24px, 6vh, 64px);
+  bottom: clamp(16px, 4vh, 44px);
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 7px 12px 7px 8px;
+  border-radius: 11px;
   transform: translateX(-50%);
-  color: #b8c9dc;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 650;
   white-space: nowrap;
-  text-shadow: 0 2px 12px #000;
   pointer-events: none;
 }
 
-.controls-hint__keys { padding: 7px 10px; border: 1px solid rgba(104, 225, 255, .45); border-radius: 5px; color: #effcff; background: rgba(5, 16, 34, .72); letter-spacing: .08em; box-shadow: 0 0 22px rgba(50, 197, 255, .12); }
-.center-marker { position: absolute; top: 50%; left: 50%; width: 7px; height: 7px; transform: translate(-50%, -50%) rotate(45deg); border: 1px solid rgba(186, 239, 255, .45); pointer-events: none; }
+.controls-hint__keys { display: flex; gap: 3px; }
+.controls-hint kbd {
+  width: 23px;
+  padding: 3px 0;
+  border: 1px solid #ffffff35;
+  border-radius: 4px;
+  background: #ffffff15;
+  font: 700 11px / 1.25 ui-monospace, monospace;
+  text-align: center;
+}
 
-@media (max-width: 620px) { .flight-status > strong, .game-brand__eyebrow { display: none; } }
+.controls-hint__bonus { color: #ffd699; border-left: 1px solid #ffffff35; padding-left: 12px; }
+
+@media (max-width: 410px) {
+  .controls-hint { gap: 8px; font-size: 11px; }
+  .controls-hint kbd { width: 19px; }
+  .controls-hint__bonus { padding-left: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring-pass-indicator.is-active { animation: none; opacity: 1; }
+}

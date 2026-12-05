@@ -1,4 +1,4 @@
-import { Color, FogExp2, Scene } from 'three'
+import { Scene } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import { Player } from '../player/Player.ts'
 import type { GameContext } from '../shared/GameContext.ts'
@@ -6,7 +6,7 @@ import { TypedGameEventBus } from '../shared/GameEvents.ts'
 import type { GameState } from '../shared/GameState.ts'
 import type { GameSystem, GameSystemPhase } from '../shared/GameSystem.ts'
 import { Environment } from '../world/Environment.ts'
-import { StraightFlightPath, TransitionFlightPath, type FlightPath } from '../world/FlightPath.ts'
+import { BranchingFlightPath, type FlightPath } from '../world/FlightPath.ts'
 import { CameraController } from './CameraController.ts'
 import { GameLoop } from './GameLoop.ts'
 import { InputManager } from './InputManager.ts'
@@ -35,7 +35,7 @@ export class Game {
     remainingRoundTime: GAME_CONFIG.round.durationSeconds,
     lifecycle: 'playing',
   }
-  private path: FlightPath = new StraightFlightPath()
+  private path: FlightPath = new BranchingFlightPath()
   private readonly environment: Environment
   private readonly cameraController: CameraController
   private readonly loop: GameLoop
@@ -45,8 +45,6 @@ export class Game {
 
   constructor(container: HTMLElement, onRingsPassed: (count: number) => void = () => {}) {
     this.onRingsPassed = onRingsPassed
-    this.scene.background = new Color(0x061225)
-    this.scene.fog = new FogExp2(0x061225, 0.012)
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -85,17 +83,9 @@ export class Game {
   }
 
   setFlightPath(path: FlightPath): void {
-    if (path === this.path || path.id === this.path.id) return
-
-    const transitionPath = new TransitionFlightPath(
-      this.path,
-      path,
-      this.flightProgressValue,
-      GAME_CONFIG.environment.routeTransitionDistance,
-    )
-    this.path = transitionPath
-    this.cameraController.setPath(transitionPath)
-    this.environment.setPath(transitionPath)
+    this.path = path
+    this.cameraController.setPath(path)
+    this.environment.setPath(path)
   }
 
   reset(): void {
@@ -111,10 +101,12 @@ export class Game {
     this.state.lifecycle = 'playing'
     this.input.reset()
     this.player.reset()
+    if (this.path instanceof BranchingFlightPath) this.path.reset()
     Object.values(this.systems).flat().forEach((system) => system.reset())
     this.environment.reset()
-    this.environment.update(this.flightProgressValue, this.player.worldPosition)
-    this.cameraController.update(this.flightProgressValue, GAME_CONFIG.simulation.maxDeltaTime)
+    this.environment.update(this.flightProgressValue, this.player.worldPosition, 0)
+    this.cameraController.reset()
+    this.cameraController.update(this.flightProgressValue, 0, this.player.worldPosition)
     this.onRingsPassed(this.state.ringsPassed)
   }
 
@@ -146,9 +138,11 @@ export class Game {
     const ringsPassed = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
     if (ringsPassed > 0) {
       this.state.ringsPassed += ringsPassed
+      this.state.score += ringsPassed
+      this.events.emit('score-awarded', { amount: ringsPassed, reason: 'ring' })
       this.onRingsPassed(this.state.ringsPassed)
     }
-    this.cameraController.update(this.flightProgressValue, deltaTime)
+    this.cameraController.update(this.flightProgressValue, deltaTime, this.player.worldPosition)
     this.systems.gameplay.forEach((system) => system.update(deltaTime))
     this.systems['after-gameplay'].forEach((system) => system.update(deltaTime))
     this.renderer.render(this.scene)

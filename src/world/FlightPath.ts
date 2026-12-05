@@ -1,4 +1,5 @@
-import { Vector3 } from 'three'
+import { MathUtils, Vector3 } from 'three'
+import { GAME_CONFIG } from '../config/GameConfig.ts'
 
 export interface FlightPathFrame {
   readonly position: Vector3
@@ -55,6 +56,91 @@ export class TransitionFlightPath implements FlightPath {
     }
 
     return target
+  }
+}
+
+type Branch = -1 | 0 | 1
+
+interface FlightFork {
+  readonly start: number
+  readonly end: number
+  readonly separation: number
+  branch: Branch | null
+}
+
+export function forkSpread(fork: Readonly<FlightFork>, distance: number): number {
+  const opening = Math.min((distance - fork.start) / 112, (fork.end - distance) / 132)
+  return fork.separation * MathUtils.smoothstep(opening, 0, 1)
+}
+
+export function dividerHalfWidth(spread: number): number {
+  return 10.2 * MathUtils.smoothstep(spread, 19, 56)
+}
+
+export class BranchingFlightPath implements FlightPath {
+  readonly id = 'canyon-branching-route'
+  private readonly forks: FlightFork[] = []
+  private nextForkStart = 98 + Math.random() * 38
+
+  reset(): void {
+    this.forks.length = 0
+    this.nextForkStart = 98 + Math.random() * 38
+  }
+
+  forkAt(distance: number): FlightFork | undefined {
+    while (this.nextForkStart <= distance) {
+      const start = this.nextForkStart
+      const end = start + 315 + Math.random() * 48
+      this.forks.push({ start, end, separation: 58 + Math.random() * 6, branch: null })
+      this.nextForkStart = end + 130 + Math.random() * 165
+    }
+
+    const fork = this.forks.findLast((candidate) => candidate.start <= distance)
+    return fork && distance < fork.end ? fork : undefined
+  }
+
+  steer(distance: number, offset: number): number {
+    const limit = GAME_CONFIG.flight.horizontalMovementLimit
+    const fork = this.forkAt(distance)
+    let lateral = MathUtils.clamp(offset, -limit, limit)
+    if (!fork || distance < fork.start + 40) return lateral
+
+    const spread = forkSpread(fork, distance)
+    if (fork.branch === null) {
+      const edge = spread / 2
+      fork.branch = lateral < -edge ? -1 : lateral > edge ? 1 : 0
+      // Rebase the steering offset so the plane keeps its position when the route changes.
+      lateral -= fork.branch * spread
+    }
+
+    const divider = dividerHalfWidth(spread)
+    if (divider === 0) return lateral
+
+    const innerLimit = Math.min(limit, spread / 2 - divider - Math.min(divider, 2.3))
+    return MathUtils.clamp(lateral, fork.branch === -1 ? -limit : -innerLimit, fork.branch === 1 ? limit : innerLimit)
+  }
+
+  sample(distance: number, target: FlightPathFrame): FlightPathFrame {
+    return this.writeFrame(distance, target, this.forkAt(distance))
+  }
+
+  sampleCenterline(distance: number, target: FlightPathFrame): FlightPathFrame {
+    return this.writeFrame(distance, target)
+  }
+
+  private writeFrame(distance: number, target: FlightPathFrame, fork?: Readonly<FlightFork>): FlightPathFrame {
+    const lateral = this.centerX(distance, fork)
+    const slope = this.centerX(distance + 0.5, fork) - this.centerX(distance - 0.5, fork)
+    target.position.set(lateral, 0, -distance)
+    target.tangent.set(slope, 0, -1).normalize()
+    target.right.set(1, 0, slope).normalize()
+    target.up.set(0, 1, 0)
+    return target
+  }
+
+  private centerX(distance: number, fork?: Readonly<FlightFork>): number {
+    const bend = 27 * (1 - Math.cos(distance * 0.0115)) + 7 * Math.sin(distance * 0.023)
+    return bend + (fork?.branch ? fork.branch * forkSpread(fork, distance) : 0)
   }
 }
 

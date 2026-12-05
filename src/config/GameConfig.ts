@@ -3,7 +3,7 @@ export const GAME_CONFIG = {
   flight: {
     forwardSpeed: 34,
     horizontalMovementLimit: 15,
-    minimumVerticalMovementOffset: -5.5,
+    minimumVerticalMovementOffset: -4,
     maximumVerticalMovementOffset: 11,
     playerBaseHeight: 2.25,
   },

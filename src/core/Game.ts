@@ -17,6 +17,7 @@ export class Game {
   private readonly renderer: Renderer
   private readonly input = new InputManager()
   private readonly player = new Player()
+  private readonly onRingsPassed: (count: number) => void
   private readonly events = new TypedGameEventBus()
   private readonly systems: Record<GameSystemPhase, GameSystem[]> = {
     'before-player': [],
@@ -25,8 +26,9 @@ export class Game {
   }
   private readonly state: GameState = {
     score: 0,
-    health: GAME_CONFIG.resources.maxHealth,
-    fuel: GAME_CONFIG.resources.maxFuel,
+    ringsPassed: 0,
+    health: 100,
+    fuel: 100,
     speed: GAME_CONFIG.flight.forwardSpeed,
     difficulty: 'easy',
     elapsedTime: 0,
@@ -41,7 +43,8 @@ export class Game {
   private flightProgressValue = 0
   private disposed = false
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, onRingsPassed: (count: number) => void = () => {}) {
+    this.onRingsPassed = onRingsPassed
     this.scene.background = new Color(0x061225)
     this.scene.fog = new FogExp2(0x061225, 0.012)
     this.renderer = new Renderer(container)
@@ -90,8 +93,9 @@ export class Game {
   reset(): void {
     this.flightProgressValue = 0
     this.state.score = 0
-    this.state.health = GAME_CONFIG.resources.maxHealth
-    this.state.fuel = GAME_CONFIG.resources.maxFuel
+    this.state.ringsPassed = 0
+    this.state.health = 100
+    this.state.fuel = 100
     this.state.speed = GAME_CONFIG.flight.forwardSpeed
     this.state.difficulty = 'easy'
     this.state.elapsedTime = 0
@@ -100,8 +104,10 @@ export class Game {
     this.input.reset()
     this.player.reset()
     Object.values(this.systems).flat().forEach((system) => system.reset())
-    this.environment.update(this.flightProgressValue)
+    this.environment.reset()
+    this.environment.update(this.flightProgressValue, this.player.worldPosition)
     this.cameraController.update(this.flightProgressValue, GAME_CONFIG.simulation.maxDeltaTime)
+    this.onRingsPassed(this.state.ringsPassed)
   }
 
   dispose(): void {
@@ -129,7 +135,11 @@ export class Game {
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
     this.player.update(this.path, this.flightProgressValue, this.input.movement, deltaTime)
-    this.environment.update(this.flightProgressValue)
+    const ringsPassed = this.environment.update(this.flightProgressValue, this.player.worldPosition)
+    if (ringsPassed > 0) {
+      this.state.ringsPassed += ringsPassed
+      this.onRingsPassed(this.state.ringsPassed)
+    }
     this.cameraController.update(this.flightProgressValue, deltaTime)
     this.systems.gameplay.forEach((system) => system.update(deltaTime))
     this.systems['after-gameplay'].forEach((system) => system.update(deltaTime))

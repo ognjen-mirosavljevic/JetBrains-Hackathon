@@ -4,6 +4,7 @@ export type GameLifecycleState = 'main-menu' | 'nickname-entry' | 'playing' | 'p
 
 export interface GameState {
   score: number
+  ringsPassed: number
   health: number
   fuel: number
   speed: number

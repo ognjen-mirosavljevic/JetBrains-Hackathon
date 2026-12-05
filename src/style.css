@@ -51,6 +51,28 @@ body { min-width: 320px; }
 .flight-status > strong { font-size: 13px; letter-spacing: .08em; }
 .flight-status__speed { margin-top: 5px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 21px; font-weight: 700; }
 .flight-status__speed small { color: #8da2bf; font-size: 9px; }
+.flight-status__rings { display: grid; justify-items: end; gap: 3px; margin-top: 9px; }
+.flight-status__rings strong { color: #68e1ff; font-size: 22px; line-height: 1; }
+
+.ring-pass-indicator {
+  position: absolute;
+  top: 50%;
+  left: clamp(20px, 4vw, 56px);
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%) rotate(45deg);
+  border: 1px solid rgba(104, 225, 255, .55);
+  background: rgba(4, 17, 31, .75);
+  box-shadow: 0 0 16px rgba(50, 197, 255, .16);
+  pointer-events: none;
+}
+.ring-pass-indicator.is-active { animation: ring-pass-flash 2.5s ease-out both; }
+.ring-pass-indicator__text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+@keyframes ring-pass-flash {
+  0%, 15% { border-color: #d3ffe0; background: #45f779; box-shadow: 0 0 12px #45f779, 0 0 32px rgba(69, 247, 121, .8); }
+  100% { border-color: rgba(104, 225, 255, .55); background: rgba(4, 17, 31, .75); box-shadow: 0 0 16px rgba(50, 197, 255, .16); }
+}
 
 .controls-hint {
   position: absolute;

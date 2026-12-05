@@ -113,6 +113,9 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .combat-hud__health-track { height: 7px; overflow: hidden; border-radius: 8px; background: #061820; }
 .combat-hud__health-track span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ffae57, #78f2a4); transition: width 120ms linear; }
 .combat-hud__health-track.is-critical span { background: #ff5b50; }
+.combat-hud__fuel-track { height: 7px; overflow: hidden; border-radius: 8px; background: #061820; }
+.combat-hud__fuel-track span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ff9a4f, #ffd36d); transition: width 120ms linear; }
+.combat-hud__fuel-track.is-critical span { background: #ff5b50; }
 
 .flight-status, .controls-hint {
   border: 1px solid #ffffff2e;
@@ -221,6 +224,35 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 
 .controls-hint__bonus { color: #ffd699; border-left: 1px solid #ffffff35; padding-left: 12px; }
 .controls-hint__combat { color: #9defff; }
+
+.game-over-screen {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #07151dcc;
+  backdrop-filter: blur(7px);
+}
+
+.game-over-screen[hidden] { display: none; }
+
+.game-over-card {
+  width: min(100%, 390px);
+  padding: 30px;
+  border: 1px solid #ffffff3d;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #1a3b46f2, #10232df2);
+  box-shadow: 0 18px 70px #0008;
+  text-align: center;
+}
+
+.game-over-card > span { color: #ffcc82; font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+.game-over-card h2 { margin: 10px 0; font-size: clamp(28px, 7vw, 40px); font-style: italic; text-transform: uppercase; }
+.game-over-card p { margin: 0 0 24px; color: #c9dce0; }
+.game-over-card button { padding: 11px 22px; border: 0; border-radius: 9px; background: #ffbd70; color: #182b31; font: inherit; font-weight: 800; cursor: pointer; }
+.game-over-card button:hover { background: #ffd49a; }
 
 @media (max-width: 410px) {
   .controls-hint { gap: 6px; font-size: 10px; }

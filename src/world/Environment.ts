@@ -11,6 +11,7 @@ interface BonusRing {
   readonly mesh: Mesh<TorusGeometry, MeshStandardMaterial>
   distance: number
   passed: boolean
+  passedAt: number
 }
 
 export class Environment {
@@ -45,7 +46,7 @@ export class Environment {
     for (let index = 0; index < GAME_CONFIG.environment.ringAheadCount; index += 1) {
       const mesh = new Mesh(this.ringGeometry, this.ringMaterial)
       mesh.visible = false
-      this.rings.push({ mesh, distance: 0, passed: false })
+      this.rings.push({ mesh, distance: 0, passed: false, passedAt: 0 })
       this.root.add(mesh)
     }
   }
@@ -56,7 +57,11 @@ export class Environment {
     this.hasPreviousPosition = false
   }
 
-  update(progress: number, playerPosition: Vector3, elapsedTime: number): { points: number; onCourse: boolean } {
+  update(progress: number, playerPosition: Vector3, elapsedTime: number): {
+    points: number
+    onCourse: boolean
+    collectedRings: { ringId: string; position: Vector3 }[]
+  } {
     this.scenery.update(progress, playerPosition, elapsedTime)
     const canyon = this.path instanceof BranchingFlightPath ? this.path : null
     const { ringSpacing } = GAME_CONFIG.environment
@@ -65,6 +70,7 @@ export class Environment {
     const playerHorizontal = this.crossing.dot(this.playerFrame.right)
     const playerVertical = this.crossing.dot(this.playerFrame.up) - GAME_CONFIG.flight.playerBaseHeight
     let points = 0
+    const collectedRings: { ringId: string; position: Vector3 }[] = []
 
     for (const ring of this.rings) {
       if (ring.distance === 0 || progress - ring.distance > ringSpacing * 0.55) {
@@ -76,16 +82,20 @@ export class Environment {
           if (!fork || forkSpread(fork, ring.distance) >= 48) break
         } while (true)
         ring.passed = false
+        ring.passedAt = 0
         ring.mesh.material = this.ringMaterial
       }
 
-      ring.mesh.visible = canyon?.forkAt(ring.distance)?.branch !== null
+      ring.mesh.visible = (!ring.passed || elapsedTime - ring.passedAt < 0.35)
+        && canyon?.forkAt(ring.distance)?.branch !== null
       if (!ring.mesh.visible) continue
 
       this.placeRing(ring)
       if (!ring.passed && this.hasPreviousPosition && this.crossedRing(ring, playerPosition)) {
         ring.passed = true
+        ring.passedAt = elapsedTime
         ring.mesh.material = this.passedMaterial
+        collectedRings.push({ ringId: `ring-${ring.distance}`, position: ring.mesh.position.clone() })
         points += 1
       }
     }
@@ -113,7 +123,7 @@ export class Environment {
 
     this.previousPosition.copy(playerPosition)
     this.hasPreviousPosition = true
-    return { points, onCourse }
+    return { points, onCourse, collectedRings }
   }
 
   reset(): void {
@@ -147,6 +157,7 @@ export class Environment {
   }
 
   private crossedRing(ring: BonusRing, position: Vector3): boolean {
+    this.path.sample(ring.distance, this.frame)
     const before = this.crossing.copy(this.previousPosition).sub(ring.mesh.position).dot(this.frame.tangent)
     const after = this.crossing.copy(position).sub(ring.mesh.position).dot(this.frame.tangent)
     if (before > 0 || after < 0 || after <= before) return false

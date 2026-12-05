@@ -20,6 +20,12 @@ app.innerHTML = `
           <span data-health-bar></span>
         </div>
       </div>
+      <div class="combat-hud__fuel">
+        <div class="combat-hud__health-label"><span>Fuel</span><strong data-fuel-value>100%</strong></div>
+        <div class="combat-hud__fuel-track" role="progressbar" aria-label="Aircraft fuel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <span data-fuel-bar></span>
+        </div>
+      </div>
     </aside>
     <aside class="flight-status">
       <span class="flight-status__label">Bonus points</span>
@@ -33,6 +39,14 @@ app.innerHTML = `
       <span class="controls-hint__combat">Mouse aim · hold click to fire</span>
       <span class="controls-hint__bonus">+1 per ring</span>
     </div>
+    <section class="game-over-screen" data-game-over hidden role="dialog" aria-modal="true" aria-labelledby="game-over-title">
+      <div class="game-over-card">
+        <span>Flight ended</span>
+        <h2 id="game-over-title">Aircraft down</h2>
+        <p data-game-over-message></p>
+        <button type="button" data-restart>Fly again</button>
+      </div>
+    </section>
   </main>
 `
 
@@ -54,6 +68,18 @@ const healthBar = app.querySelector<HTMLElement>('[data-health-bar]')
 if (!healthBar) throw new Error('Missing health bar')
 const healthTrack = healthBar.parentElement
 if (!healthTrack) throw new Error('Missing health track')
+const fuelValue = app.querySelector<HTMLElement>('[data-fuel-value]')
+if (!fuelValue) throw new Error('Missing fuel value')
+const fuelBar = app.querySelector<HTMLElement>('[data-fuel-bar]')
+if (!fuelBar) throw new Error('Missing fuel bar')
+const fuelTrack = fuelBar.parentElement
+if (!fuelTrack) throw new Error('Missing fuel track')
+const gameOverOverlay = app.querySelector<HTMLElement>('[data-game-over]')
+if (!gameOverOverlay) throw new Error('Missing game over overlay')
+const gameOverMessage = app.querySelector<HTMLElement>('[data-game-over-message]')
+if (!gameOverMessage) throw new Error('Missing game over message')
+const restartButton = app.querySelector<HTMLButtonElement>('[data-restart]')
+if (!restartButton) throw new Error('Missing restart button')
 let previousRingsPassed = 0
 let indicatorTimeout: number | undefined
 const game = new Game(viewport, (count) => {
@@ -85,10 +111,28 @@ const game = new Game(viewport, (count) => {
   healthBar.style.width = `${health}%`
   healthTrack.setAttribute('aria-valuenow', String(health))
   healthTrack.classList.toggle('is-critical', health <= 30)
+}, (fuel) => {
+  const displayFuel = Math.ceil(fuel)
+  fuelValue.textContent = `${displayFuel}%`
+  fuelBar.style.width = `${fuel}%`
+  fuelTrack.setAttribute('aria-valuenow', String(displayFuel))
+  fuelTrack.classList.toggle('is-critical', fuel <= 25)
+}, (reason) => {
+  gameOverMessage.textContent = reason === 'fuel'
+    ? 'Fuel exhausted. The aircraft has crashed.'
+    : 'The aircraft was destroyed in combat.'
+  gameOverOverlay.hidden = false
 })
+const restartGame = (): void => {
+  previousRingsPassed = 0
+  gameOverOverlay.hidden = true
+  game.reset()
+}
+restartButton.addEventListener('click', restartGame)
 game.start()
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
   if (indicatorTimeout !== undefined) window.clearTimeout(indicatorTimeout)
+  restartButton.removeEventListener('click', restartGame)
   game.dispose()
 })

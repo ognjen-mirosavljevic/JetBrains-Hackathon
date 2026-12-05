@@ -35,6 +35,8 @@ export class Player {
   private readonly backward = new Vector3()
   private readonly geometries: BufferGeometry[] = []
   private readonly materials: MeshStandardMaterial[] = []
+  private crashElapsed = 0
+  private crashing = false
 
   constructor() {
     this.object.name = 'player-aircraft'
@@ -78,11 +80,26 @@ export class Player {
   }
 
   reset(): void {
+    this.crashElapsed = 0
+    this.crashing = false
     this.offset.set(0, 0)
     this.velocity.set(0, 0)
     this.object.position.set(0, GAME_CONFIG.flight.playerBaseHeight, 0)
     this.object.quaternion.identity()
     this.forwardDirection.set(0, 0, -1)
+  }
+
+  startCrash(): void {
+    this.crashing = true
+    this.crashElapsed = 0
+  }
+
+  updateCrash(deltaTime: number): void {
+    if (!this.crashing) return
+    this.crashElapsed += deltaTime
+    this.object.position.y -= (2 + Math.min(this.crashElapsed, 4) * 2) * deltaTime
+    this.object.rotateZ(1.25 * deltaTime)
+    this.object.rotateX(0.65 * deltaTime)
   }
 
   dispose(): void {

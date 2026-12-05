@@ -9,7 +9,8 @@ export const GAME_CONFIG = {
   },
   player: { movementSpeed: 15, movementResponsiveness: 7.5, rotationResponsiveness: 9, maxBankRadians: Math.PI * 0.22, maxPitchRadians: Math.PI * 0.1 },
   camera: { fieldOfView: 65, nearPlane: 0.1, farPlane: 900, followDistance: 18, height: 11, lookAheadDistance: 31, lookHeight: 2.4, positionResponsiveness: 7 },
-  environment: { riverHalfWidth: 22, ringSpacing: 46, ringRadius: 3.1, ringAheadCount: 8 },
+  environment: { riverHalfWidth: 22, ringSpacing: 60, ringRadius: 3.1, ringAheadCount: 8 },
+  fuel: { max: 100, drainPerSecond: 3.4, ringRestore: 6.5 },
   combat: {
     playerMaxHealth: 100,
     playerFireRate: 6,

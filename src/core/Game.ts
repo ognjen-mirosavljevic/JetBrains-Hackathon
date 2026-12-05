@@ -1,9 +1,10 @@
 import { Scene } from 'three'
 import { CombatSystem } from '../combat/CombatSystem.ts'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
+import { FuelSystem, applyFuelChange } from '../gameplay/FuelSystem.ts'
 import { Player } from '../player/Player.ts'
 import type { GameContext } from '../shared/GameContext.ts'
-import { TypedGameEventBus } from '../shared/GameEvents.ts'
+import { TypedGameEventBus, type GameEventMap } from '../shared/GameEvents.ts'
 import type { GameState } from '../shared/GameState.ts'
 import type { GameSystem, GameSystemPhase } from '../shared/GameSystem.ts'
 import { Environment } from '../world/Environment.ts'
@@ -21,6 +22,8 @@ export class Game {
   private readonly onRingsPassed: (count: number) => void
   private readonly onRingAlignment: (onCourse: boolean) => void
   private readonly onCombatStatus: (score: number, health: number) => void
+  private readonly onFuelStatus: (fuel: number) => void
+  private readonly onGameOver: (reason: GameEventMap['game-over']['reason']) => void
   private readonly events = new TypedGameEventBus()
   private readonly systems: Record<GameSystemPhase, GameSystem[]> = {
     'before-player': [],
@@ -31,7 +34,7 @@ export class Game {
     score: 0,
     ringsPassed: 0,
     health: GAME_CONFIG.combat.playerMaxHealth,
-    fuel: 100,
+    fuel: GAME_CONFIG.fuel.max,
     speed: GAME_CONFIG.flight.forwardSpeed,
     difficulty: 'easy',
     elapsedTime: 0,
@@ -41,6 +44,7 @@ export class Game {
   private path: FlightPath = new BranchingFlightPath()
   private readonly environment: Environment
   private readonly combat: CombatSystem
+  private readonly fuelSystem: FuelSystem
   private readonly cameraController: CameraController
   private readonly loop: GameLoop
   private readonly context: GameContext
@@ -53,10 +57,14 @@ export class Game {
     onRingsPassed: (count: number) => void = () => {},
     onRingAlignment: (onCourse: boolean) => void = () => {},
     onCombatStatus: (score: number, health: number) => void = () => {},
+    onFuelStatus: (fuel: number) => void = () => {},
+    onGameOver: (reason: GameEventMap['game-over']['reason']) => void = () => {},
   ) {
     this.onRingsPassed = onRingsPassed
     this.onRingAlignment = onRingAlignment
     this.onCombatStatus = onCombatStatus
+    this.onFuelStatus = onFuelStatus
+    this.onGameOver = onGameOver
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -75,9 +83,13 @@ export class Game {
       events: this.events,
       awardScore: (amount, reason) => this.awardScore(amount, reason),
       damagePlayer: (amount, sourceId) => this.damagePlayer(amount, sourceId),
+      consumeFuel: (amount) => this.consumeFuel(amount),
+      restoreFuel: (amount) => this.restoreFuel(amount),
     }
     this.combat = new CombatSystem(this.renderer.instance.domElement, this.onCombatStatus)
+    this.fuelSystem = new FuelSystem((amount) => this.consumeFuel(amount))
     this.registerSystem(this.combat)
+    this.registerSystem(this.fuelSystem, 'before-player')
   }
 
   start(): void {
@@ -109,7 +121,7 @@ export class Game {
     this.state.score = 0
     this.state.ringsPassed = 0
     this.state.health = GAME_CONFIG.combat.playerMaxHealth
-    this.state.fuel = 100
+    this.state.fuel = GAME_CONFIG.fuel.max
     this.state.speed = GAME_CONFIG.flight.forwardSpeed
     this.state.difficulty = 'easy'
     this.state.elapsedTime = 0
@@ -127,6 +139,7 @@ export class Game {
     this.cameraController.update(this.flightProgressValue, 0, this.player.worldPosition)
     this.onRingsPassed(this.state.ringsPassed)
     this.onCombatStatus(this.state.score, this.state.health)
+    this.onFuelStatus(this.state.fuel)
   }
 
   dispose(): void {
@@ -144,6 +157,7 @@ export class Game {
 
   private readonly update = (deltaTime: number): void => {
     if (this.state.lifecycle !== 'playing') {
+      this.player.updateCrash(deltaTime)
       this.renderer.render(this.scene)
       return
     }
@@ -153,9 +167,19 @@ export class Game {
     this.flightProgressValue += this.state.speed * deltaTime
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
+    if (this.state.lifecycle !== 'playing') {
+      this.player.updateCrash(deltaTime)
+      this.renderer.render(this.scene)
+      return
+    }
+
     this.player.update(this.path, this.flightProgressValue, this.input.movement, deltaTime)
-    const { points, onCourse } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
+    const { points, onCourse, collectedRings } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
     this.updateRingAlignment(onCourse)
+    for (const ring of collectedRings) {
+      this.events.emit('ring-collected', ring)
+      this.restoreFuel(GAME_CONFIG.fuel.ringRestore)
+    }
     if (points > 0) {
       this.state.ringsPassed += points
       this.awardScore(points, 'ring')
@@ -190,7 +214,31 @@ export class Game {
     this.onCombatStatus(this.state.score, this.state.health)
     if (this.state.health !== 0) return
 
+    this.endGame('health')
+  }
+
+  private consumeFuel(amount: number): void {
+    if (this.state.lifecycle !== 'playing' || amount <= 0) return
+    this.state.fuel = applyFuelChange(this.state.fuel, -amount)
+    this.onFuelStatus(this.state.fuel)
+    if (this.state.fuel === 0) this.endGame('fuel')
+  }
+
+  private restoreFuel(amount: number): number {
+    if (this.state.lifecycle !== 'playing' || amount <= 0) return 0
+    const previousFuel = this.state.fuel
+    this.state.fuel = applyFuelChange(previousFuel, amount)
+    const restored = this.state.fuel - previousFuel
+    if (restored > 0) this.events.emit('fuel-restored', { amount: restored })
+    if (restored > 0) this.onFuelStatus(this.state.fuel)
+    return restored
+  }
+
+  private endGame(reason: GameEventMap['game-over']['reason']): void {
+    if (this.state.lifecycle !== 'playing') return
     this.state.lifecycle = 'game-over'
-    this.events.emit('game-over', { reason: 'health' })
+    this.player.startCrash()
+    this.events.emit('game-over', { reason })
+    this.onGameOver(reason)
   }
 }

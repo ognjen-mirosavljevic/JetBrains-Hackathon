@@ -14,4 +14,6 @@ export interface GameContext {
   readonly events: GameEventBus
   awardScore(amount: number, reason: string): void
   damagePlayer(amount: number, sourceId: string): void
+  consumeFuel(amount: number): void
+  restoreFuel(amount: number): number
 }

@@ -1,10 +1,11 @@
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 
-export type PowerUpId = 'ring-refactor' | 'autopilot'
+export type PowerUpId = 'ring-refactor' | 'autopilot' | 'auto-aim'
 
 export interface PowerUpActivationContext {
   straightenNextRings(count: number): void
-  startAutopilot(steeringDurationSeconds: number): void
+  startAutopilot(steeringDurationSeconds: number, immunityDurationSeconds: number): void
+  startAutoAim(durationSeconds: number): void
 }
 
 export interface PowerUpDefinition {
@@ -34,10 +35,23 @@ export const AUTOPILOT_POWER_UP: PowerUpDefinition = {
   description: `Steers through rings automatically for ${GAME_CONFIG.powerUps.autopilotSteeringSeconds}s.`,
   durationSeconds: GAME_CONFIG.powerUps.autopilotDurationSeconds,
   shortcut: 'Space',
-  activate: (context) => context.startAutopilot(GAME_CONFIG.powerUps.autopilotSteeringSeconds),
+  activate: (context) => context.startAutopilot(
+    GAME_CONFIG.powerUps.autopilotSteeringSeconds,
+    GAME_CONFIG.powerUps.autopilotDurationSeconds,
+  ),
 }
 
-export const POWER_UPS: readonly PowerUpDefinition[] = [RING_REFACTOR_POWER_UP, AUTOPILOT_POWER_UP]
+export const AUTO_AIM_POWER_UP: PowerUpDefinition = {
+  id: 'auto-aim',
+  name: 'Auto Aim',
+  icon: '/icons/junie.svg',
+  description: `Automatically fires projectiles at enemies for ${GAME_CONFIG.powerUps.autoAimDurationSeconds}s.`,
+  durationSeconds: GAME_CONFIG.powerUps.autoAimDurationSeconds,
+  shortcut: 'Space',
+  activate: (context) => context.startAutoAim(GAME_CONFIG.powerUps.autoAimDurationSeconds),
+}
+
+export const POWER_UPS: readonly PowerUpDefinition[] = [RING_REFACTOR_POWER_UP, AUTOPILOT_POWER_UP, AUTO_AIM_POWER_UP]
 
 export function selectPowerUpDrop(randomValue = Math.random()): PowerUpDefinition {
   const index = Math.min(POWER_UPS.length - 1, Math.floor(Math.max(0, randomValue) * POWER_UPS.length))

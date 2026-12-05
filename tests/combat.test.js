@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { MeshBasicMaterial, PerspectiveCamera, Scene, SphereGeometry, Vector3 } from 'three'
 import { CombatSystem } from '../src/combat/CombatSystem.ts'
 import { Projectile } from '../src/combat/Projectile.ts'
+import { Game } from '../src/core/Game.ts'
 import { StraightFlightPath } from '../src/world/FlightPath.ts'
 
 function createProjectile(lifetime = 2) {
@@ -83,6 +84,7 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
   const scene = new Scene()
   const state = { score: 0, health: 100, lifecycle: 'playing', difficulty: 'easy', elapsedTime: 1.1 }
   const destroyedEvents = []
+  let autopilotImmunityRemaining = 0
   const context = {
     scene,
     camera: new PerspectiveCamera(),
@@ -93,6 +95,7 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
     state,
     events: { emit: (name, payload) => { if (name === 'enemy-destroyed') destroyedEvents.push(payload) } },
     awardScore() {},
+    isPlayerDamageImmune: () => autopilotImmunityRemaining > 0,
     damagePlayer: (damage) => { state.health -= damage },
     consumeFuel() {},
     restoreFuel() {},
@@ -124,6 +127,44 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
 
   assert.equal(state.health, 80)
 
+  autopilotImmunityRemaining = 0.5
+  const immunityProjectileGeometry = new SphereGeometry(0.2, 8, 6)
+  const immunityProjectileMaterial = new MeshBasicMaterial({ color: 0xff5b50 })
+  testContext.after(() => {
+    immunityProjectileGeometry.dispose()
+    immunityProjectileMaterial.dispose()
+  })
+  const immunityProjectile = new Projectile(
+    immunityProjectileGeometry,
+    immunityProjectileMaterial,
+    'enemy',
+    new Vector3(0, 2.75, -39),
+    new Vector3(0, 0, -1),
+    100,
+    20,
+    1,
+  )
+  combat.projectiles.push(immunityProjectile)
+  scene.add(immunityProjectile.mesh)
+  combat.update(0.02)
+  assert.equal(state.health, 80, 'enemy projectiles should not damage the player during autopilot immunity')
+
+  autopilotImmunityRemaining = 0
+  const expiredShieldProjectile = new Projectile(
+    immunityProjectileGeometry,
+    immunityProjectileMaterial,
+    'enemy',
+    new Vector3(0, 2.75, -39),
+    new Vector3(0, 0, -1),
+    100,
+    20,
+    1,
+  )
+  combat.projectiles.push(expiredShieldProjectile)
+  scene.add(expiredShieldProjectile.mesh)
+  combat.update(0.02)
+  assert.equal(state.health, 60, 'enemy projectiles should damage the player after autopilot immunity expires')
+
   combat.spawnEnemy()
   const droppedEnemy = combat.enemies.at(-1)
   assert.ok(droppedEnemy)
@@ -134,4 +175,29 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
   assert.equal(destroyedEvents.length, 1)
   assert.equal(destroyedEvents[0].position.equals(dropPosition), true)
   assert.equal(destroyedEvents[0].distance, droppedEnemy.distance)
+
+  const enemyCountBeforeAutoAim = combat.enemies.length
+  combat.startAutoAim(5)
+  combat.update(0.016)
+  assert.equal(combat.enemies.length, enemyCountBeforeAutoAim, 'Auto Aim should not destroy the target instantly')
+  assert.ok(scene.getObjectByName('player-projectile'), 'Auto Aim should launch a visible player projectile')
+
+  for (let frame = 0; frame < 10; frame += 1) combat.update(0.05)
+  assert.equal(destroyedEvents.length, 2, 'Auto Aim projectile should damage and destroy the target after reaching it')
+})
+
+test('Game ignores player damage while the autopilot shield remains active', () => {
+  const game = Object.create(Game.prototype)
+  game.state = { lifecycle: 'playing', health: 100 }
+  game.autopilotRemaining = 0
+  game.autopilotImmunityRemaining = 0.5
+  game.events = { emit() {} }
+  game.onCombatStatus = () => {}
+
+  game.damagePlayer(20, 'enemy-projectile')
+  assert.equal(game.state.health, 100)
+
+  game.autopilotImmunityRemaining = 0
+  game.damagePlayer(20, 'enemy-projectile')
+  assert.equal(game.state.health, 80)
 })

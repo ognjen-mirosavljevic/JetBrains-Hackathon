@@ -19,13 +19,13 @@ app.innerHTML = `
       <div class="combat-hud__time"><span>Time elapsed</span><time data-game-time>00:00</time></div>
       <div class="combat-hud__score"><span>Score</span><strong data-score>0</strong></div>
       <div class="combat-hud__health">
-        <div class="combat-hud__health-label"><span>Hull</span><strong data-health-value>100</strong></div>
+        <div class="combat-hud__health-label"><span><svg class="combat-hud__icon combat-hud__icon--heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/></svg>HP</span><strong data-health-value>100</strong></div>
         <div class="combat-hud__health-track" role="progressbar" aria-label="Aircraft health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
           <span data-health-bar></span>
         </div>
       </div>
       <div class="combat-hud__fuel">
-        <div class="combat-hud__health-label"><span>Fuel</span><strong data-fuel-value>100%</strong></div>
+        <div class="combat-hud__health-label"><span><svg class="combat-hud__icon combat-hud__icon--fuel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M3 21h14M7 7h6v5H7zM16 8h2l2 2v7a2 2 0 0 1-4 0v-4"/></svg>Fuel</span><strong data-fuel-value>100%</strong></div>
         <div class="combat-hud__fuel-track" role="progressbar" aria-label="Aircraft fuel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
           <span data-fuel-bar></span>
         </div>
@@ -52,6 +52,7 @@ app.innerHTML = `
         </div>
       </div>
     </aside>
+    <div class="power-up-slot__active" data-active-power-up-timers hidden></div>
     <div class="power-up-pickup-hint" data-power-up-pickup-hint role="status" aria-live="polite" hidden>
       <kbd data-power-up-hint-key>SPACE</kbd><span>TO ACTIVATE</span>
     </div>
@@ -162,6 +163,8 @@ const powerUpDescription = app.querySelector<HTMLElement>('[data-power-up-descri
 if (!powerUpDescription) throw new Error('Missing power-up description')
 const powerUpDuration = app.querySelector<HTMLElement>('[data-power-up-duration]')
 if (!powerUpDuration) throw new Error('Missing power-up duration')
+const activePowerUpTimersDisplay = app.querySelector<HTMLElement>('[data-active-power-up-timers]')
+if (!activePowerUpTimersDisplay) throw new Error('Missing active power-up timer display')
 const powerUpPickupHint = app.querySelector<HTMLElement>('[data-power-up-pickup-hint]')
 if (!powerUpPickupHint) throw new Error('Missing power-up pickup hint')
 const powerUpHintKey = app.querySelector<HTMLElement>('[data-power-up-hint-key]')
@@ -232,6 +235,13 @@ const updatePowerUpInventory = (powerUp: PowerUpDefinition | null, justPickedUp:
     powerUpPickupHint.hidden = true
     powerUpHintTimeout = undefined
   }, 2400)
+}
+
+const updateActivePowerUpTimers = (timers: { name: string; remainingSeconds: number }[]): void => {
+  activePowerUpTimersDisplay.hidden = timers.length === 0
+  activePowerUpTimersDisplay.textContent = timers
+    .map(({ name, remainingSeconds }) => `${name} · ${remainingSeconds.toFixed(1)}s remaining${name === 'Autopilot' ? ' · SHIELD ACTIVE' : ''}`)
+    .join('  ·  ')
 }
 
 const showScreen = (screen: 'menu' | 'playing' | 'nickname' | 'results'): void => {
@@ -325,7 +335,7 @@ const game = new Game(viewport, (count) => {
   speedDisplay.textContent = `≈ ${Math.round(speed * 3.6)} km/h`
   const percentPerSecond = (fuelDrainPerSecond / GAME_CONFIG.fuel.max) * 100
   fuelDrainDisplay.textContent = `${percentPerSecond.toFixed(1)}%/s`
-}, updatePowerUpInventory)
+}, updatePowerUpInventory, updateActivePowerUpTimers)
 const startSingleplayer = (): void => {
   previousRingsPassed = 0
   game.startSingleplayer()

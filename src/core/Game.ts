@@ -29,6 +29,8 @@ export class Game {
   private readonly onElapsedTime: (elapsedTime: number) => void
   private readonly onSpeed: (speed: number, fuelDrainPerSecond: number) => void
   private readonly onPowerUpInventoryChange: (powerUp: PowerUpDefinition | null, justPickedUp: boolean) => void
+  private readonly onActivePowerUpTimersChange: (timers: { name: string; remainingSeconds: number }[]) => void
+  private readonly activePowerUpTimers = new Map<string, { name: string; remainingSeconds: number; displayedTenths: number }>()
   private readonly powerUpInventory = new PowerUpInventory()
   private readonly events = new TypedGameEventBus()
   private readonly systems: Record<GameSystemPhase, GameSystem[]> = {
@@ -56,6 +58,7 @@ export class Game {
   private readonly context: GameContext
   private flightProgressValue = 0
   private autopilotRemaining = 0
+  private autopilotImmunityRemaining = 0
   private previousRingAlignment: boolean | undefined
   private disposed = false
 
@@ -69,6 +72,7 @@ export class Game {
     onElapsedTime: (elapsedTime: number) => void = () => {},
     onSpeed: (speed: number, fuelDrainPerSecond: number) => void = () => {},
     onPowerUpInventoryChange: (powerUp: PowerUpDefinition | null, justPickedUp: boolean) => void = () => {},
+    onActivePowerUpTimersChange: (timers: { name: string; remainingSeconds: number }[]) => void = () => {},
   ) {
     this.onRingsPassed = onRingsPassed
     this.onRingAlignment = onRingAlignment
@@ -78,6 +82,7 @@ export class Game {
     this.onElapsedTime = onElapsedTime
     this.onSpeed = onSpeed
     this.onPowerUpInventoryChange = onPowerUpInventoryChange
+    this.onActivePowerUpTimersChange = onActivePowerUpTimersChange
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -94,6 +99,7 @@ export class Game {
       get flightProgress() { return game.flightProgressValue },
       state: this.state,
       events: this.events,
+      isPlayerDamageImmune: () => game.autopilotImmunityRemaining > 0,
       awardScore: (amount, reason) => this.awardScore(amount, reason),
       damagePlayer: (amount, sourceId) => this.damagePlayer(amount, sourceId),
       consumeFuel: (amount) => this.consumeFuel(amount),
@@ -151,6 +157,7 @@ export class Game {
   reset(): void {
     this.flightProgressValue = 0
     this.autopilotRemaining = 0
+    this.autopilotImmunityRemaining = 0
     this.state.score = 0
     this.state.ringsPassed = 0
     this.state.health = GAME_CONFIG.combat.playerMaxHealth
@@ -177,6 +184,8 @@ export class Game {
     this.onElapsedTime(this.state.elapsedTime)
     this.onSpeed(this.state.speed, this.fuelSystem.drainPerSecond)
     this.onPowerUpInventoryChange(null, false)
+    this.activePowerUpTimers.clear()
+    this.onActivePowerUpTimersChange([])
   }
 
   dispose(): void {
@@ -202,6 +211,7 @@ export class Game {
     }
 
     if (this.input.consumePowerUpActivation()) this.activatePowerUp()
+    this.updateActivePowerUpTimers(deltaTime)
 
     this.state.elapsedTime += deltaTime
     this.state.remainingRoundTime = Math.max(0, GAME_CONFIG.round.durationSeconds - this.state.elapsedTime)
@@ -227,7 +237,6 @@ export class Game {
       deltaTime,
       this.state.speed / GAME_CONFIG.flight.forwardSpeed,
     )
-    if (this.autopilotRemaining > 0) this.autopilotRemaining = Math.max(0, this.autopilotRemaining - deltaTime)
     const { points, onCourse, collectedRings, collectedPowerUps } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
     this.updateRingAlignment(onCourse)
     for (const ring of collectedRings) {
@@ -247,6 +256,8 @@ export class Game {
     this.cameraController.update(this.flightProgressValue, deltaTime, this.player.worldPosition)
     this.systems.gameplay.forEach((system) => system.update(deltaTime))
     this.systems['after-gameplay'].forEach((system) => system.update(deltaTime))
+    if (this.autopilotRemaining > 0) this.autopilotRemaining = Math.max(0, this.autopilotRemaining - deltaTime)
+    if (this.autopilotImmunityRemaining > 0) this.autopilotImmunityRemaining = Math.max(0, this.autopilotImmunityRemaining - deltaTime)
     this.renderer.render(this.scene)
   }
 
@@ -259,18 +270,58 @@ export class Game {
   }
 
   private activatePowerUp(): void {
+    let activeDurationSeconds = 0
     const powerUp = this.powerUpInventory.activate({
       straightenNextRings: (count) => {
         this.environment.straightenUpcomingRings(count, this.flightProgressValue, this.player.worldPosition)
       },
-      startAutopilot: (steeringDurationSeconds) => {
+      startAutopilot: (steeringDurationSeconds, immunityDurationSeconds) => {
         this.autopilotRemaining = steeringDurationSeconds
+        this.autopilotImmunityRemaining = immunityDurationSeconds
+        activeDurationSeconds = immunityDurationSeconds
+      },
+      startAutoAim: (durationSeconds) => {
+        this.combat.startAutoAim(durationSeconds)
+        activeDurationSeconds = durationSeconds
       },
     })
     if (!powerUp) return
 
+    if (activeDurationSeconds > 0) {
+      const displayedTenths = Math.ceil(activeDurationSeconds * 10)
+      this.activePowerUpTimers.set(powerUp.id, {
+        name: powerUp.name,
+        remainingSeconds: activeDurationSeconds,
+        displayedTenths,
+      })
+      this.publishActivePowerUpTimers()
+    }
+
     this.events.emit('power-up-activated', { powerUpId: powerUp.id })
     this.onPowerUpInventoryChange(null, false)
+  }
+
+  private updateActivePowerUpTimers(deltaTime: number): void {
+    let changed = false
+    for (const [id, timer] of this.activePowerUpTimers) {
+      timer.remainingSeconds = Math.max(0, timer.remainingSeconds - deltaTime)
+      const displayedTenths = Math.ceil(timer.remainingSeconds * 10)
+      if (timer.remainingSeconds === 0) {
+        this.activePowerUpTimers.delete(id)
+        changed = true
+      } else if (displayedTenths !== timer.displayedTenths) {
+        timer.displayedTenths = displayedTenths
+        changed = true
+      }
+    }
+    if (changed) this.publishActivePowerUpTimers()
+  }
+
+  private publishActivePowerUpTimers(): void {
+    this.onActivePowerUpTimersChange(Array.from(this.activePowerUpTimers.values(), ({ name, remainingSeconds }) => ({
+      name,
+      remainingSeconds,
+    })))
   }
 
   private awardScore(amount: number, reason: string): void {
@@ -281,7 +332,7 @@ export class Game {
   }
 
   private damagePlayer(amount: number, sourceId: string): void {
-    if (this.state.lifecycle !== 'playing' || amount <= 0) return
+    if (this.state.lifecycle !== 'playing' || this.autopilotImmunityRemaining > 0 || amount <= 0) return
     const previousHealth = this.state.health
     this.state.health = Math.max(0, previousHealth - amount)
     this.events.emit('player-damaged', { amount: previousHealth - this.state.health, sourceId })
@@ -311,6 +362,10 @@ export class Game {
   private endGame(reason: GameEventMap['game-over']['reason']): void {
     if (this.state.lifecycle !== 'playing') return
     this.state.lifecycle = 'game-over'
+    if (this.activePowerUpTimers.size > 0) {
+      this.activePowerUpTimers.clear()
+      this.onActivePowerUpTimersChange([])
+    }
     this.player.startCrash()
     this.events.emit('game-over', { reason })
     this.onGameOver(reason, this.state.score, this.state.elapsedTime)

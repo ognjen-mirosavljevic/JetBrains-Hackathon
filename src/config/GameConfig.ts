@@ -27,6 +27,7 @@ export const GAME_CONFIG = {
     autopilotDurationSeconds: 5,
     autopilotSteeringSeconds: 4,
     autopilotSteeringGain: 0.35,
+    autoAimDurationSeconds: 5,
   },
   fuel: { max: 100, drainPerSecond: 3.4, ringRestore: 6.5 },
   combat: {

@@ -43,6 +43,7 @@ export class CombatSystem implements GameSystem {
   private nextSpawnTime: number = GAME_CONFIG.combat.enemyFirstSpawnDelay
   private nextEnemyId = 1
   private fireCooldown = 0
+  private autoAimRemaining = 0
   private hitFeedbackRemaining = 0
   private isFiring = false
   private disposed = false
@@ -80,8 +81,10 @@ export class CombatSystem implements GameSystem {
 
     this.fireCooldown = Math.max(0, this.fireCooldown - deltaTime)
     this.hitFeedbackRemaining = Math.max(0, this.hitFeedbackRemaining - deltaTime)
+    const autoAimActive = this.autoAimRemaining > 0
+    if (autoAimActive) this.autoAimRemaining = Math.max(0, this.autoAimRemaining - deltaTime)
     this.crosshair.classList.toggle('is-hit', this.hitFeedbackRemaining > 0)
-    if (this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
+    if (!autoAimActive && this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
 
     const elapsedTime = context.state.elapsedTime
     if (elapsedTime >= this.nextSpawnTime) {
@@ -105,7 +108,12 @@ export class CombatSystem implements GameSystem {
       }
     }
 
+    if (autoAimActive && this.fireCooldown === 0) this.fireAutoAimShot()
     this.updateProjectiles(deltaTime)
+  }
+
+  startAutoAim(durationSeconds: number): void {
+    this.autoAimRemaining = Math.max(0, durationSeconds)
   }
 
   reset(): void {
@@ -116,6 +124,7 @@ export class CombatSystem implements GameSystem {
     this.nextSpawnTime = GAME_CONFIG.combat.enemyFirstSpawnDelay
     this.nextEnemyId = 1
     this.fireCooldown = 0
+    this.autoAimRemaining = 0
     this.hitFeedbackRemaining = 0
     this.isFiring = false
     this.crosshair.classList.remove('is-hit')
@@ -184,6 +193,37 @@ export class CombatSystem implements GameSystem {
     this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
   }
 
+  private fireAutoAimShot(): void {
+    const context = this.context
+    if (!context || context.state.lifecycle !== 'playing') return
+
+    let targetIndex = -1
+    let nearestDistanceSquared = Number.POSITIVE_INFINITY
+    for (let index = 0; index < this.enemies.length; index += 1) {
+      const distanceSquared = this.enemies[index]!.object.position.distanceToSquared(context.playerWorldPosition)
+      if (distanceSquared >= nearestDistanceSquared) continue
+      nearestDistanceSquared = distanceSquared
+      targetIndex = index
+    }
+    if (targetIndex < 0) return
+
+    this.shotOrigin.copy(context.playerWorldPosition).addScaledVector(context.playerForwardDirection, 1.55)
+    this.shotDirection.subVectors(this.enemies[targetIndex]!.object.position, this.shotOrigin).normalize()
+    const projectile = new Projectile(
+      this.projectileGeometry,
+      this.playerProjectileMaterial,
+      'player',
+      this.shotOrigin,
+      this.shotDirection,
+      GAME_CONFIG.combat.playerProjectileSpeed,
+      GAME_CONFIG.combat.playerProjectileDamage,
+      GAME_CONFIG.combat.playerProjectileLifetime,
+    )
+    this.projectiles.push(projectile)
+    context.scene.add(projectile.mesh)
+    this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
+  }
+
   private fireEnemyProjectile(enemy: Enemy, damage: number): void {
     const context = this.context
     if (!context) return
@@ -219,10 +259,7 @@ export class CombatSystem implements GameSystem {
           if (!projectile.intersectsSphere(enemy.object.position, GAME_CONFIG.combat.enemyHitRadius)) continue
 
           removeProjectile = true
-          this.hitFeedbackRemaining = 0.16
-          const destroyed = enemy.receiveHit()
-          this.crosshair.classList.add('is-hit')
-          if (destroyed) this.destroyEnemy(enemyIndex)
+          this.hitEnemy(enemyIndex)
           break
         }
       } else if (!removeProjectile && projectile.intersectsSphere(context.playerWorldPosition, GAME_CONFIG.combat.playerHitRadius)) {
@@ -232,6 +269,15 @@ export class CombatSystem implements GameSystem {
 
       if (removeProjectile) this.removeProjectile(projectileIndex)
     }
+  }
+
+  private hitEnemy(index: number): void {
+    const enemy = this.enemies[index]
+    if (!enemy) return
+    this.hitFeedbackRemaining = 0.16
+    const destroyed = enemy.receiveHit()
+    this.crosshair.classList.add('is-hit')
+    if (destroyed) this.destroyEnemy(index)
   }
 
   private destroyEnemy(index: number): void {
@@ -251,7 +297,7 @@ export class CombatSystem implements GameSystem {
 
   private damagePlayer(amount: number, sourceId: string): void {
     const context = this.context
-    if (!context || context.state.lifecycle !== 'playing') return
+    if (!context || context.state.lifecycle !== 'playing' || context.isPlayerDamageImmune()) return
     context.damagePlayer(amount, sourceId)
     this.damageFlash.classList.remove('is-active')
     void this.damageFlash.offsetWidth

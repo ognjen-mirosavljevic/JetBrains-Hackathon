@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AUTOPILOT_POWER_UP, PowerUpInventory, RING_REFACTOR_POWER_UP, selectPowerUpDrop } from '../src/gameplay/PowerUpInventory.ts'
+import { AUTO_AIM_POWER_UP, AUTOPILOT_POWER_UP, PowerUpInventory, RING_REFACTOR_POWER_UP, selectPowerUpDrop } from '../src/gameplay/PowerUpInventory.ts'
 import { GAME_CONFIG } from '../src/config/GameConfig.ts'
 
 test('power-up inventory holds one item and replaces an unused pickup', () => {
@@ -32,11 +32,16 @@ test('Ring Refactor has no duration and straightens exactly four rings when acti
 test('Autopilot displays PyCharm, lasts five seconds, and steers through rings for four seconds', () => {
   const inventory = new PowerUpInventory()
   let steeringDuration = 0
+  let immunityDuration = 0
   inventory.pickup(AUTOPILOT_POWER_UP)
 
   const activated = inventory.activate({
     straightenNextRings: () => assert.fail('Autopilot should not straighten rings'),
-    startAutopilot: (seconds) => { steeringDuration = seconds },
+    startAutopilot: (steeringSeconds, immunitySeconds) => {
+      steeringDuration = steeringSeconds
+      immunityDuration = immunitySeconds
+    },
+    startAutoAim: () => assert.fail('Autopilot should not start auto aim'),
   })
 
   assert.equal(activated, AUTOPILOT_POWER_UP)
@@ -44,12 +49,35 @@ test('Autopilot displays PyCharm, lasts five seconds, and steers through rings f
   assert.equal(AUTOPILOT_POWER_UP.durationSeconds, 5)
   assert.equal(steeringDuration, GAME_CONFIG.powerUps.autopilotSteeringSeconds)
   assert.equal(steeringDuration, 4)
+  assert.equal(immunityDuration, AUTOPILOT_POWER_UP.durationSeconds)
+  assert.equal(immunityDuration, GAME_CONFIG.powerUps.autopilotDurationSeconds)
   assert.equal(inventory.current, null)
 })
 
 test('enemy drops distribute both power-ups with equal probability', () => {
   assert.equal(selectPowerUpDrop(0), RING_REFACTOR_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.49), RING_REFACTOR_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.5), AUTOPILOT_POWER_UP)
-  assert.equal(selectPowerUpDrop(0.99), AUTOPILOT_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.32), RING_REFACTOR_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.34), AUTOPILOT_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.65), AUTOPILOT_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.67), AUTO_AIM_POWER_UP)
+  assert.equal(selectPowerUpDrop(0.99), AUTO_AIM_POWER_UP)
+})
+
+test('Auto Aim uses the Junie icon and directly targets enemies for five seconds', () => {
+  const inventory = new PowerUpInventory()
+  let autoAimDuration = 0
+  inventory.pickup(AUTO_AIM_POWER_UP)
+
+  const activated = inventory.activate({
+    straightenNextRings: () => assert.fail('Auto Aim should not straighten rings'),
+    startAutopilot: () => assert.fail('Auto Aim should not start autopilot'),
+    startAutoAim: (seconds) => { autoAimDuration = seconds },
+  })
+
+  assert.equal(activated, AUTO_AIM_POWER_UP)
+  assert.equal(AUTO_AIM_POWER_UP.icon, '/icons/junie.svg')
+  assert.equal(AUTO_AIM_POWER_UP.durationSeconds, 5)
+  assert.equal(autoAimDuration, GAME_CONFIG.powerUps.autoAimDurationSeconds)
+  assert.equal(autoAimDuration, 5)
+  assert.equal(inventory.current, null)
 })

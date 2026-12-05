@@ -12,6 +12,7 @@ export interface GameContext {
   readonly flightProgress: number
   readonly state: Readonly<GameState>
   readonly events: GameEventBus
+  isPlayerDamageImmune(): boolean
   awardScore(amount: number, reason: string): void
   damagePlayer(amount: number, sourceId: string): void
   consumeFuel(amount: number): void

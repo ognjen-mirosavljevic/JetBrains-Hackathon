@@ -1,4 +1,4 @@
-import { BoxGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RGBAFormat, Scene, SRGBColorSpace, TorusGeometry, UnsignedByteType, Vector2, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RGBAFormat, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, UnsignedByteType, Vector2, Vector3 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import type { PowerUpId } from '../gameplay/PowerUpInventory.ts'
 import { CanyonScenery } from './CanyonScenery.ts'
@@ -79,7 +79,7 @@ interface BonusRing {
 }
 
 interface PowerUpPickup {
-  readonly mesh: Mesh<BoxGeometry, MeshStandardMaterial>
+  readonly mesh: Mesh<BufferGeometry, MeshStandardMaterial>
   active: boolean
   distance: number
   sequence: number
@@ -101,9 +101,13 @@ export class Environment {
   private readonly autopilotMovement = new Vector2()
   private readonly ringGeometry = new TorusGeometry(GAME_CONFIG.environment.ringRadius, 0.19, 12, 52)
   private readonly powerUpGeometry = new BoxGeometry(2.4, 2.4, 2.4)
+  private readonly breakpointGeometry = new SphereGeometry(1.2, 20, 16)
   private readonly powerUpTexture = createPowerUpTexture()
   private readonly powerUpMaterial = new MeshStandardMaterial({
     color: 0xffffff, map: this.powerUpTexture, emissive: 0x754000, emissiveIntensity: 0.3, roughness: 0.3, metalness: 0.04,
+  })
+  private readonly breakpointMaterial = new MeshStandardMaterial({
+    color: 0xff2020, emissive: 0xff0000, emissiveIntensity: 1.4, roughness: 0.24, metalness: 0.04,
   })
   private readonly ringMaterial = new MeshStandardMaterial({
     color: 0xfaa739, emissive: 0xff960f, emissiveIntensity: 1.2, roughness: 0.32, metalness: 0.26,
@@ -144,7 +148,7 @@ export class Environment {
   spawnPowerUp(position: Vector3, distance: number, powerUpId: PowerUpId = 'ring-refactor'): void {
     let pickup = this.powerUpPickups.find((candidate) => !candidate.active)
     if (!pickup && this.powerUpPickups.length < GAME_CONFIG.environment.powerUpPoolSize) {
-      const mesh = new Mesh(this.powerUpGeometry, this.powerUpMaterial)
+      const mesh = new Mesh<BufferGeometry, MeshStandardMaterial>(this.powerUpGeometry, this.powerUpMaterial)
       mesh.name = 'power-up-pickup'
       this.root.add(mesh)
       pickup = { mesh, active: false, distance: 0, sequence: 0, powerUpId }
@@ -155,10 +159,35 @@ export class Environment {
     pickup.distance = distance
     pickup.sequence = this.nextPowerUpSequence++
     pickup.powerUpId = powerUpId
+    pickup.mesh.geometry = powerUpId === 'breakpoint' ? this.breakpointGeometry : this.powerUpGeometry
+    pickup.mesh.material = powerUpId === 'breakpoint' ? this.breakpointMaterial : this.powerUpMaterial
     pickup.mesh.position.copy(position)
     pickup.mesh.rotation.set(0, 0, 0)
     pickup.mesh.userData.flightDistance = distance
     pickup.mesh.visible = true
+  }
+
+  clearPowerUps(powerUpId: PowerUpId): void {
+    for (const pickup of this.powerUpPickups) {
+      if (!pickup.active || pickup.powerUpId !== powerUpId) continue
+      pickup.active = false
+      pickup.mesh.visible = false
+    }
+  }
+
+  spawnRandomPowerUp(powerUpId: PowerUpId, progress: number, random: () => number = Math.random): void {
+    const settings = GAME_CONFIG.environment
+    const randomValue = (): number => MathUtils.clamp(random(), 0, 1)
+    const distance = progress + settings.powerUpSpawnAheadMin
+      + randomValue() * (settings.powerUpSpawnAheadMax - settings.powerUpSpawnAheadMin)
+    this.path.sample(distance, this.frame)
+    const horizontal = (randomValue() * 2 - 1) * settings.powerUpSpawnHorizontalLimit
+    const vertical = settings.powerUpSpawnVerticalMin
+      + randomValue() * (settings.powerUpSpawnVerticalMax - settings.powerUpSpawnVerticalMin)
+    this.crossing.copy(this.frame.position)
+      .addScaledVector(this.frame.right, horizontal)
+      .addScaledVector(this.frame.up, GAME_CONFIG.flight.playerBaseHeight + vertical)
+    this.spawnPowerUp(this.crossing, distance, powerUpId)
   }
 
   update(progress: number, playerPosition: Vector3, elapsedTime: number): {
@@ -311,8 +340,10 @@ export class Environment {
     this.root.removeFromParent()
     this.ringGeometry.dispose()
     this.powerUpGeometry.dispose()
+    this.breakpointGeometry.dispose()
     this.powerUpTexture.dispose()
     this.powerUpMaterial.dispose()
+    this.breakpointMaterial.dispose()
     this.ringMaterial.dispose()
     this.onCourseMaterial.dispose()
     this.passedMaterial.dispose()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BoxGeometry, DataTexture, Scene, TorusGeometry, Vector3 } from 'three'
+import { BoxGeometry, DataTexture, Scene, SphereGeometry, TorusGeometry, Vector3 } from 'three'
 import { GAME_CONFIG } from '../src/config/GameConfig.ts'
 import { Player } from '../src/player/Player.ts'
 import { Environment } from '../src/world/Environment.ts'
@@ -176,6 +176,27 @@ test('collected power-up pickup retains its selected type', () => {
   })
 })
 
+test('random power-up spawns use the active route and reachable randomized offsets', () => {
+  withEnvironment(({ path, scene, environment }) => {
+    const randomValues = [0.5, 0.75, 0.25]
+    environment.spawnRandomPowerUp('breakpoint', 100, () => randomValues.shift() ?? 0.5)
+
+    let pickup
+    scene.traverse((object) => {
+      if (object.isMesh && object.name === 'power-up-pickup' && object.visible) pickup = object
+    })
+
+    assert.ok(pickup)
+    const expectedDistance = 100 + (GAME_CONFIG.environment.powerUpSpawnAheadMin + GAME_CONFIG.environment.powerUpSpawnAheadMax) / 2
+    assert.equal(pickup.userData.flightDistance, expectedDistance)
+    const frame = createFlightPathFrame()
+    path.sample(expectedDistance, frame)
+    const offset = pickup.position.clone().sub(frame.position)
+    assert.ok(Math.abs(offset.dot(frame.right) - GAME_CONFIG.environment.powerUpSpawnHorizontalLimit / 2) < 0.01)
+    assert.ok(Math.abs(offset.dot(frame.up) - GAME_CONFIG.flight.playerBaseHeight) < 0.01)
+  })
+})
+
 test('power-up pickups use a textured question-mark item box', () => {
   withEnvironment(({ scene, environment }) => {
     environment.spawnPowerUp(new Vector3(0, 10, -100), 100)
@@ -187,6 +208,39 @@ test('power-up pickups use a textured question-mark item box', () => {
     assert.ok(pickup)
     assert.ok(pickup.geometry instanceof BoxGeometry)
     assert.ok(pickup.material.map instanceof DataTexture)
+  })
+})
+
+test('Breakpoint pickups are glowing red spheres instead of question-mark boxes', () => {
+  withEnvironment(({ scene, environment }) => {
+    environment.spawnPowerUp(new Vector3(0, 10, -100), 100, 'breakpoint')
+    let pickup
+    scene.traverse((object) => {
+      if (object.isMesh && object.name === 'power-up-pickup' && object.visible) pickup = object
+    })
+
+    assert.ok(pickup)
+    assert.ok(pickup.geometry instanceof SphereGeometry)
+    assert.equal(pickup.material.color.getHex(), 0xff2020)
+    assert.ok(pickup.material.emissiveIntensity > 0)
+    assert.equal(pickup.material.map, null)
+  })
+})
+
+test('clearing Breakpoint pickups hides only uncollected Breakpoint spheres', () => {
+  withEnvironment(({ scene, environment }) => {
+    environment.spawnPowerUp(new Vector3(0, 10, -100), 100, 'breakpoint')
+    environment.spawnPowerUp(new Vector3(0, 10, -120), 120, 'ring-refactor')
+
+    environment.clearPowerUps('breakpoint')
+
+    const pickups = []
+    scene.traverse((object) => {
+      if (object.isMesh && object.name === 'power-up-pickup') pickups.push(object)
+    })
+    assert.equal(pickups.filter((pickup) => pickup.visible).length, 1)
+    assert.ok(pickups.find((pickup) => pickup.visible).geometry instanceof BoxGeometry)
+    assert.ok(pickups.some((pickup) => !pickup.visible && pickup.geometry instanceof SphereGeometry))
   })
 })
 

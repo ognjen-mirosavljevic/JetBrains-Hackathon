@@ -44,6 +44,7 @@ export class CombatSystem implements GameSystem {
   private context?: GameContext
   private lockedEnemy?: Enemy
   private nextSpawnTime: number = GAME_CONFIG.combat.enemyFirstSpawnDelay
+  private initialWaveSpawned = false
   private nextEnemyId = 1
   private fireCooldown = 0
   private autoAimRemaining = 0
@@ -91,33 +92,42 @@ export class CombatSystem implements GameSystem {
     const autoAimActive = this.autoAimRemaining > 0
     if (autoAimActive) this.autoAimRemaining = Math.max(0, this.autoAimRemaining - deltaTime)
     this.crosshair.classList.toggle('is-hit', this.hitFeedbackRemaining > 0)
+    const enemiesFrozen = context.areEnemiesFrozen()
 
     const elapsedTime = context.state.elapsedTime
-    if (elapsedTime >= this.nextSpawnTime) {
-      if (this.enemies.length < getEnemyMaxCount(elapsedTime)) this.spawnEnemy()
+    if (!enemiesFrozen && elapsedTime >= this.nextSpawnTime) {
+      const spawnCount = this.initialWaveSpawned ? 1 : GAME_CONFIG.combat.enemyInitialSpawnCount
+      for (let index = 0; index < spawnCount && this.enemies.length < getEnemyMaxCount(elapsedTime); index += 1) {
+        const distance = context.flightProgress + GAME_CONFIG.combat.enemySpawnDistance
+          + (this.initialWaveSpawned ? 0 : index * GAME_CONFIG.combat.enemyInitialSpawnSpacing)
+        this.spawnEnemy(distance)
+      }
+      this.initialWaveSpawned = true
       this.nextSpawnTime = elapsedTime + getEnemySpawnInterval(elapsedTime, context.state.difficulty)
     }
 
-    for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
-      const enemy = this.enemies[index]!
-      enemy.update(context.currentFlightPath, elapsedTime, deltaTime, context.playerWorldPosition)
-      const distanceAhead = enemy.distance - context.flightProgress
-      if (distanceAhead < -26) {
-        this.removeEnemy(index)
-        continue
-      }
+    if (!enemiesFrozen) {
+      for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
+        const enemy = this.enemies[index]!
+        enemy.update(context.currentFlightPath, elapsedTime, deltaTime, context.playerWorldPosition)
+        const distanceAhead = enemy.distance - context.flightProgress
+        if (distanceAhead < -26) {
+          this.removeEnemy(index)
+          continue
+        }
 
-      const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
-      if (distanceAhead > 4 && distanceAhead <= GAME_CONFIG.combat.enemyAttackRange && enemy.attackCooldown === 0) {
-        enemy.beginAttack(getEnemyAttackInterval(context.state.difficulty))
-        this.fireEnemyProjectile(enemy, settings.attackDamage)
+        const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
+        if (distanceAhead > 4 && distanceAhead <= GAME_CONFIG.combat.enemyAttackRange && enemy.attackCooldown === 0) {
+          enemy.beginAttack(getEnemyAttackInterval(context.state.difficulty))
+          this.fireEnemyProjectile(enemy, settings.attackDamage)
+        }
       }
     }
 
     this.updateAimLock()
     if (autoAimActive && this.fireCooldown === 0) this.fireAutoAimShot()
     else if (this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
-    this.updateProjectiles(deltaTime)
+    this.updateProjectiles(deltaTime, enemiesFrozen)
   }
 
   startAutoAim(durationSeconds: number): void {
@@ -130,6 +140,7 @@ export class CombatSystem implements GameSystem {
     this.enemies.length = 0
     this.projectiles.length = 0
     this.nextSpawnTime = GAME_CONFIG.combat.enemyFirstSpawnDelay
+    this.initialWaveSpawned = false
     this.nextEnemyId = 1
     this.fireCooldown = 0
     this.autoAimRemaining = 0
@@ -161,7 +172,7 @@ export class CombatSystem implements GameSystem {
     this.disposed = true
   }
 
-  private spawnEnemy(): void {
+  private spawnEnemy(distance?: number): void {
     const context = this.context
     if (!context) return
     const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
@@ -172,7 +183,7 @@ export class CombatSystem implements GameSystem {
       this.enemyBodyGeometry,
       this.enemyWingGeometry,
       this.enemyMaterial,
-      context.flightProgress + GAME_CONFIG.combat.enemySpawnDistance,
+      distance ?? context.flightProgress + GAME_CONFIG.combat.enemySpawnDistance,
       horizontalOffset,
       verticalOffset,
       settings.enemyHealthInHits,
@@ -279,12 +290,13 @@ export class CombatSystem implements GameSystem {
     context.scene.add(projectile.mesh)
   }
 
-  private updateProjectiles(deltaTime: number): void {
+  private updateProjectiles(deltaTime: number, enemiesFrozen: boolean): void {
     const context = this.context
     if (!context) return
 
     for (let projectileIndex = this.projectiles.length - 1; projectileIndex >= 0; projectileIndex -= 1) {
       const projectile = this.projectiles[projectileIndex]!
+      if (enemiesFrozen && projectile.owner === 'enemy') continue
       projectile.update(deltaTime)
       let removeProjectile = projectile.expired
 

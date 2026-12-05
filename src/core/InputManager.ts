@@ -9,13 +9,13 @@ export class InputManager {
   readonly movement = new Vector2()
   private readonly pressedKeys = new Set<string>()
   private listening = false
-  private powerUpActivationRequested = false
+  private powerUpActivationRequested: string | null = null
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.code === 'Space') {
       if (isEditableTarget(event.target)) return
       event.preventDefault()
-      if (!event.repeat) this.powerUpActivationRequested = true
+      if (!event.repeat) this.powerUpActivationRequested = 'Space'
       return
     }
     if (!CONTROL_KEYS.has(event.code)) return
@@ -54,12 +54,12 @@ export class InputManager {
   reset(): void {
     this.pressedKeys.clear()
     this.movement.set(0, 0)
-    this.powerUpActivationRequested = false
+    this.powerUpActivationRequested = null
   }
 
-  consumePowerUpActivation(): boolean {
+  consumePowerUpActivation(): string | null {
     const requested = this.powerUpActivationRequested
-    this.powerUpActivationRequested = false
+    this.powerUpActivationRequested = null
     return requested
   }
 

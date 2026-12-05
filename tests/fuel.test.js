@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { GAME_CONFIG } from '../src/config/GameConfig.ts'
 import { applyFuelChange, FuelSystem } from '../src/gameplay/FuelSystem.ts'
-import { getEnemyAttackInterval, getEnemyMaxCount, getEnemySpawnInterval, getProgressionMultiplier } from '../src/gameplay/Progression.ts'
+import { advanceSpeedProgressionTime, getEnemyAttackInterval, getEnemyMaxCount, getEnemySpawnInterval, getProgressionMultiplier } from '../src/gameplay/Progression.ts'
 import { BranchingFlightPath } from '../src/world/FlightPath.ts'
 
 test('fuel drains proportionally to elapsed time', () => {
@@ -40,12 +40,32 @@ test('fuel drain pauses while choosing a route and resumes after the branch is s
   assert.deepEqual(amounts, [GAME_CONFIG.fuel.drainPerSecond])
 })
 
+test('fuel drain pauses during Breakpoint and resumes after its one-second effect', () => {
+  const amounts = []
+  let breakpointActive = true
+  const fuelSystem = new FuelSystem((amount) => amounts.push(amount), () => 1, () => !breakpointActive)
+
+  fuelSystem.update(1)
+  assert.equal(fuelSystem.drainPerSecond, 0)
+  assert.deepEqual(amounts, [])
+
+  breakpointActive = false
+  fuelSystem.update(1)
+  assert.deepEqual(amounts, [GAME_CONFIG.fuel.drainPerSecond])
+})
+
 test('progression multiplier increases by one percent per completed second', () => {
   assert.equal(getProgressionMultiplier(0), 1)
   assert.equal(getProgressionMultiplier(0.99), 1)
   assert.equal(getProgressionMultiplier(1), 1.01)
   assert.equal(getProgressionMultiplier(2), 1.01 ** 2)
   assert.equal(getProgressionMultiplier(-1), 1)
+})
+
+test('speed progression time pauses for Breakpoint, including only the active part of a crossing frame', () => {
+  assert.equal(advanceSpeedProgressionTime(4, 0.5, 1), 4)
+  assert.equal(advanceSpeedProgressionTime(4, 0.5, 0.2), 4.3)
+  assert.equal(advanceSpeedProgressionTime(4, 0.5, 0), 4.5)
 })
 
 test('fuel drain follows the current progression multiplier', () => {
@@ -76,9 +96,14 @@ test('enemy fire interval is proportional to the player fire rate and difficulty
   assert.equal(getEnemyAttackInterval('hard'), 1 / (GAME_CONFIG.combat.playerFireRate * 0.4))
 })
 
-test('enemy spawn cadence is increased from the original 3.6-second interval', () => {
-  assert.equal(GAME_CONFIG.combat.enemySpawnInterval, 2.4)
-  assert.equal(GAME_CONFIG.combat.enemyFirstSpawnDelay, 0.65)
+test('enemy spawn cadence starts early with an opening wave and sustained pressure', () => {
+  assert.equal(GAME_CONFIG.combat.enemySpawnInterval, 0.8)
+  assert.equal(GAME_CONFIG.combat.enemyFirstSpawnDelay, 0.2)
+  assert.equal(GAME_CONFIG.combat.enemyInitialSpawnCount, 4)
+  assert.equal(GAME_CONFIG.combat.enemyInitialSpawnSpacing, 12)
+  assert.equal(getEnemySpawnInterval(0, 'hard'), 0.4)
+  assert.equal(GAME_CONFIG.combat.enemyMaxCount, 15)
+  assert.equal(GAME_CONFIG.combat.enemyMaxCountCap, 50)
 })
 
 test('enemy limit grows with elapsed time and remains capped', () => {

@@ -13,6 +13,7 @@ export interface GameContext {
   readonly state: Readonly<GameState>
   readonly events: GameEventBus
   isPlayerDamageImmune(): boolean
+  areEnemiesFrozen(): boolean
   awardScore(amount: number, reason: string): void
   damagePlayer(amount: number, sourceId: string): void
   consumeFuel(amount: number): void

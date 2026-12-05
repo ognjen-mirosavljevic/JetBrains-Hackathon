@@ -1,12 +1,14 @@
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 
-export type PowerUpId = 'ring-refactor' | 'autopilot' | 'auto-aim' | 'quick-fix'
+export type PowerUpId = 'ring-refactor' | 'autopilot' | 'auto-aim' | 'quick-fix' | 'debugger' | 'breakpoint'
 
 export interface PowerUpActivationContext {
   straightenNextRings(count: number): void
   startAutopilot(steeringDurationSeconds: number, immunityDurationSeconds: number): void
   startAutoAim(durationSeconds: number): void
   quickFix(amount: number): void
+  startDebugger(durationSeconds: number): void
+  startBreakpoint(durationSeconds: number): void
 }
 
 export interface PowerUpDefinition {
@@ -16,6 +18,7 @@ export interface PowerUpDefinition {
   readonly description: string
   readonly durationSeconds: number
   readonly shortcut?: string
+  readonly autoActivateOnPickup?: boolean
   activate(context: PowerUpActivationContext): void
 }
 
@@ -62,15 +65,51 @@ export const QUICK_FIX_POWER_UP: PowerUpDefinition = {
   activate: (context) => context.quickFix(GAME_CONFIG.powerUps.quickFixRestoreAmount),
 }
 
-export const POWER_UPS: readonly PowerUpDefinition[] = [RING_REFACTOR_POWER_UP, AUTOPILOT_POWER_UP, AUTO_AIM_POWER_UP, QUICK_FIX_POWER_UP]
+export const DEBUGGER_POWER_UP: PowerUpDefinition = {
+  id: 'debugger',
+  name: 'Debugger',
+  icon: '/icons/debugger.svg',
+  description: `Spawns random automatic Breakpoints and suppresses enemy power-up drops for ${GAME_CONFIG.powerUps.debuggerDurationSeconds}s.`,
+  durationSeconds: GAME_CONFIG.powerUps.debuggerDurationSeconds,
+  shortcut: 'Space',
+  activate: (context) => context.startDebugger(GAME_CONFIG.powerUps.debuggerDurationSeconds),
+}
+
+export const BREAKPOINT_POWER_UP: PowerUpDefinition = {
+  id: 'breakpoint',
+  name: 'Breakpoint',
+  icon: '/icons/breakpoint.svg',
+  description: `Slows flight and freezes enemies for ${GAME_CONFIG.powerUps.breakpointDurationSeconds}s.`,
+  durationSeconds: GAME_CONFIG.powerUps.breakpointDurationSeconds,
+  autoActivateOnPickup: true,
+  activate: (context) => context.startBreakpoint(GAME_CONFIG.powerUps.breakpointDurationSeconds),
+}
+
+export const POWER_UPS: readonly PowerUpDefinition[] = [
+  RING_REFACTOR_POWER_UP,
+  AUTOPILOT_POWER_UP,
+  AUTO_AIM_POWER_UP,
+  QUICK_FIX_POWER_UP,
+  DEBUGGER_POWER_UP,
+]
+const ALL_POWER_UPS: readonly PowerUpDefinition[] = [...POWER_UPS, BREAKPOINT_POWER_UP]
+const NON_DEBUGGER_POWER_UPS = POWER_UPS.filter((powerUp) => powerUp.id !== DEBUGGER_POWER_UP.id)
 
 export function selectPowerUpDrop(randomValue = Math.random()): PowerUpDefinition {
-  const index = Math.min(POWER_UPS.length - 1, Math.floor(Math.max(0, randomValue) * POWER_UPS.length))
-  return POWER_UPS[index]!
+  const probability = GAME_CONFIG.powerUps.debuggerDropProbability
+  if (probability >= 1 || randomValue < probability) return DEBUGGER_POWER_UP
+
+  const remainingRandomValue = Math.max(0, (randomValue - probability) / (1 - probability))
+  const index = Math.min(NON_DEBUGGER_POWER_UPS.length - 1, Math.floor(remainingRandomValue * NON_DEBUGGER_POWER_UPS.length))
+  return NON_DEBUGGER_POWER_UPS[index]!
+}
+
+export function selectEnemyPowerUpDrop(randomValue = Math.random(), debuggerActive = false): PowerUpDefinition | null {
+  return debuggerActive ? null : selectPowerUpDrop(randomValue)
 }
 
 export function getPowerUpDefinition(id: string): PowerUpDefinition {
-  return POWER_UPS.find((powerUp) => powerUp.id === id) ?? RING_REFACTOR_POWER_UP
+  return ALL_POWER_UPS.find((powerUp) => powerUp.id === id) ?? RING_REFACTOR_POWER_UP
 }
 
 export class PowerUpInventory {

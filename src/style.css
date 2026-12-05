@@ -213,7 +213,9 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 }
 
 .power-up-pickup-hint[hidden] { display: none; }
+.power-up-pickup-hint [hidden] { display: none; }
 .power-up-pickup-hint kbd { padding: 3px 6px; border: 1px solid #ffffff55; border-radius: 4px; background: #ffffff18; color: #fff; font: 800 10px ui-monospace, monospace; }
+.power-up-pickup-hint img { width: 20px; height: 20px; }
 .power-up-pickup-hint.is-visible { animation: power-up-toast 2.4s ease-out both; }
 
 @keyframes power-up-toast {

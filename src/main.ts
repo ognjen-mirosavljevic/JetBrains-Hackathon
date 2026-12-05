@@ -54,7 +54,7 @@ app.innerHTML = `
     </aside>
     <div class="power-up-slot__active" data-active-power-up-timers hidden></div>
     <div class="power-up-pickup-hint" data-power-up-pickup-hint role="status" aria-live="polite" hidden>
-      <kbd data-power-up-hint-key>SPACE</kbd><span>TO ACTIVATE</span>
+      <kbd data-power-up-hint-key>SPACE</kbd><img data-power-up-hint-icon alt="" hidden><span data-power-up-hint-label>TO ACTIVATE</span>
     </div>
     <div class="controls-hint">
       <span class="controls-hint__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
@@ -169,6 +169,10 @@ const powerUpPickupHint = app.querySelector<HTMLElement>('[data-power-up-pickup-
 if (!powerUpPickupHint) throw new Error('Missing power-up pickup hint')
 const powerUpHintKey = app.querySelector<HTMLElement>('[data-power-up-hint-key]')
 if (!powerUpHintKey) throw new Error('Missing power-up hint key')
+const powerUpHintIcon = app.querySelector<HTMLImageElement>('[data-power-up-hint-icon]')
+if (!powerUpHintIcon) throw new Error('Missing power-up hint icon')
+const powerUpHintLabel = app.querySelector<HTMLElement>('[data-power-up-hint-label]')
+if (!powerUpHintLabel) throw new Error('Missing power-up hint label')
 const gameShell = app.querySelector<HTMLElement>('.game-shell')
 if (!gameShell) throw new Error('Missing game shell')
 const mainMenu = app.querySelector<HTMLElement>('[data-main-menu]')
@@ -206,26 +210,36 @@ let pendingResult: { score: number; elapsedTime: number } | null = null
 let powerUpHintTimeout: number | undefined
 
 const updatePowerUpInventory = (powerUp: PowerUpDefinition | null, justPickedUp: boolean): void => {
-  powerUpSlot.classList.toggle('is-ready', powerUp !== null)
-  powerUpIcon.src = powerUp?.icon ?? '/icons/intellij-idea.svg'
-  powerUpName.textContent = powerUp?.name ?? 'Empty slot'
-  powerUpDescription.textContent = powerUp?.description ?? 'Collect a power-up to fill this slot.'
-  powerUpDuration.textContent = powerUp
-    ? powerUp.durationSeconds > 0 ? `${powerUp.durationSeconds}s` : 'No duration'
+  const inventoryPowerUp = powerUp?.autoActivateOnPickup ? null : powerUp
+  powerUpSlot.classList.toggle('is-ready', inventoryPowerUp !== null)
+  powerUpIcon.src = inventoryPowerUp?.icon ?? '/icons/intellij-idea.svg'
+  powerUpName.textContent = inventoryPowerUp?.name ?? 'Empty slot'
+  powerUpDescription.textContent = inventoryPowerUp?.description ?? 'Collect a power-up to fill this slot.'
+  powerUpDuration.textContent = inventoryPowerUp
+    ? inventoryPowerUp.durationSeconds > 0 ? `${inventoryPowerUp.durationSeconds}s` : 'No duration'
     : '—'
-  powerUpSlot.setAttribute('aria-label', powerUp
-    ? `${powerUp.name}. ${powerUp.description} Duration: ${powerUpDuration.textContent}.`
+  powerUpSlot.setAttribute('aria-label', inventoryPowerUp
+    ? `${inventoryPowerUp.name}. ${inventoryPowerUp.description} Duration: ${powerUpDuration.textContent}.`
     : 'Power-up inventory empty')
 
   if (powerUpHintTimeout !== undefined) window.clearTimeout(powerUpHintTimeout)
-  if (!justPickedUp || !powerUp?.shortcut) {
+  if (!justPickedUp || !powerUp || (!powerUp.shortcut && !powerUp.autoActivateOnPickup)) {
     powerUpPickupHint.classList.remove('is-visible')
     powerUpPickupHint.hidden = true
     powerUpHintTimeout = undefined
     return
   }
 
-  powerUpHintKey.textContent = powerUp.shortcut.toUpperCase()
+  const autoActivated = powerUp.autoActivateOnPickup === true
+  powerUpHintKey.hidden = autoActivated
+  powerUpHintIcon.hidden = !autoActivated
+  if (autoActivated) {
+    powerUpHintIcon.src = powerUp.icon
+    powerUpHintLabel.textContent = 'AUTO-ACTIVATED'
+  } else {
+    powerUpHintKey.textContent = powerUp.shortcut!.toUpperCase()
+    powerUpHintLabel.textContent = 'TO ACTIVATE'
+  }
   powerUpPickupHint.hidden = false
   powerUpPickupHint.classList.remove('is-visible')
   void powerUpPickupHint.offsetWidth

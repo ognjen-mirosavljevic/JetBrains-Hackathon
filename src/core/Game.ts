@@ -2,8 +2,8 @@ import { Scene } from 'three'
 import { CombatSystem } from '../combat/CombatSystem.ts'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import { FuelSystem, applyFuelChange } from '../gameplay/FuelSystem.ts'
-import { getPowerUpDefinition, PowerUpInventory, selectPowerUpDrop, type PowerUpDefinition } from '../gameplay/PowerUpInventory.ts'
-import { getProgressionMultiplier } from '../gameplay/Progression.ts'
+import { BREAKPOINT_POWER_UP, getPowerUpDefinition, PowerUpInventory, selectEnemyPowerUpDrop, type PowerUpDefinition } from '../gameplay/PowerUpInventory.ts'
+import { advanceSpeedProgressionTime, getBreakpointSpeedMultiplier, getProgressionMultiplier } from '../gameplay/Progression.ts'
 import { Player } from '../player/Player.ts'
 import type { GameContext } from '../shared/GameContext.ts'
 import { TypedGameEventBus, type GameEventMap } from '../shared/GameEvents.ts'
@@ -59,6 +59,11 @@ export class Game {
   private flightProgressValue = 0
   private autopilotRemaining = 0
   private autopilotImmunityRemaining = 0
+  private debuggerRemaining = 0
+  private debuggerBreakpointSpawnRemaining = 0
+  private breakpointRemaining = 0
+  private breakpointPausedThisFrame = false
+  private speedProgressionElapsedTime = 0
   private previousRingAlignment: boolean | undefined
   private disposed = false
 
@@ -100,19 +105,23 @@ export class Game {
       state: this.state,
       events: this.events,
       isPlayerDamageImmune: () => game.autopilotImmunityRemaining > 0,
+      areEnemiesFrozen: () => game.breakpointRemaining > 0 || game.breakpointPausedThisFrame,
       awardScore: (amount, reason) => this.awardScore(amount, reason),
       damagePlayer: (amount, sourceId) => this.damagePlayer(amount, sourceId),
       consumeFuel: (amount) => this.consumeFuel(amount),
       restoreFuel: (amount) => this.restoreFuel(amount),
     }
     this.events.on('enemy-destroyed', ({ position, distance }) => {
-      this.environment.spawnPowerUp(position, distance, selectPowerUpDrop().id)
+      const drop = selectEnemyPowerUpDrop(Math.random(), this.debuggerRemaining > 0)
+      if (drop) this.environment.spawnPowerUp(position, distance, drop.id)
     })
     this.combat = new CombatSystem(this.renderer.instance.domElement, this.onCombatStatus)
     this.fuelSystem = new FuelSystem(
       (amount) => this.consumeFuel(amount),
       () => this.state.speed / GAME_CONFIG.flight.forwardSpeed,
-      () => !(this.path instanceof BranchingFlightPath && this.path.isRouteSelectionPending(this.flightProgressValue)),
+      () => this.breakpointRemaining <= 0
+        && !this.breakpointPausedThisFrame
+        && !(this.path instanceof BranchingFlightPath && this.path.isRouteSelectionPending(this.flightProgressValue)),
     )
     this.registerSystem(this.combat)
     this.registerSystem(this.fuelSystem, 'before-player')
@@ -158,6 +167,11 @@ export class Game {
     this.flightProgressValue = 0
     this.autopilotRemaining = 0
     this.autopilotImmunityRemaining = 0
+    this.debuggerRemaining = 0
+    this.debuggerBreakpointSpawnRemaining = 0
+    this.breakpointRemaining = 0
+    this.breakpointPausedThisFrame = false
+    this.speedProgressionElapsedTime = 0
     this.state.score = 0
     this.state.ringsPassed = 0
     this.state.health = GAME_CONFIG.combat.playerMaxHealth
@@ -210,15 +224,40 @@ export class Game {
       return
     }
 
-    if (this.input.consumePowerUpActivation()) this.activatePowerUp()
+    const activationShortcut = this.input.consumePowerUpActivation()
+    if (activationShortcut) this.activatePowerUp(activationShortcut)
     this.updateActivePowerUpTimers(deltaTime)
+    const breakpointRemainingBeforeUpdate = this.breakpointRemaining
+    this.breakpointPausedThisFrame = breakpointRemainingBeforeUpdate > 0
+    this.speedProgressionElapsedTime = advanceSpeedProgressionTime(
+      this.speedProgressionElapsedTime,
+      deltaTime,
+      breakpointRemainingBeforeUpdate,
+    )
+    const debuggerWasActive = this.debuggerRemaining > 0
+    this.debuggerRemaining = Math.max(0, this.debuggerRemaining - deltaTime)
+    this.breakpointRemaining = Math.max(0, this.breakpointRemaining - deltaTime)
+    if (debuggerWasActive && this.debuggerRemaining === 0) {
+      this.debuggerBreakpointSpawnRemaining = 0
+      this.environment.clearPowerUps(BREAKPOINT_POWER_UP.id)
+    }
 
     this.state.elapsedTime += deltaTime
     this.state.remainingRoundTime = Math.max(0, GAME_CONFIG.round.durationSeconds - this.state.elapsedTime)
     this.onElapsedTime(this.state.elapsedTime)
-    this.state.speed = GAME_CONFIG.flight.forwardSpeed * getProgressionMultiplier(this.state.elapsedTime)
+    const normalSpeed = GAME_CONFIG.flight.forwardSpeed * getProgressionMultiplier(this.speedProgressionElapsedTime)
+    const breakpointFrameDuration = Math.min(deltaTime, breakpointRemainingBeforeUpdate)
+    const breakpointElapsed = GAME_CONFIG.powerUps.breakpointDurationSeconds - breakpointRemainingBeforeUpdate + breakpointFrameDuration / 2
+    this.state.speed = normalSpeed * (this.breakpointPausedThisFrame ? getBreakpointSpeedMultiplier(breakpointElapsed) : 1)
     this.onSpeed(this.state.speed, this.fuelSystem.drainPerSecond)
     this.flightProgressValue += this.state.speed * deltaTime
+    if (this.debuggerRemaining > 0) {
+      this.debuggerBreakpointSpawnRemaining -= deltaTime
+      if (this.debuggerBreakpointSpawnRemaining <= 0) {
+        this.environment.spawnRandomPowerUp(BREAKPOINT_POWER_UP.id, this.flightProgressValue)
+        this.debuggerBreakpointSpawnRemaining = this.getDebuggerBreakpointSpawnInterval()
+      }
+    }
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
     if (this.state.lifecycle !== 'playing') {
@@ -245,8 +284,14 @@ export class Game {
     }
     for (const pickup of collectedPowerUps) {
       this.events.emit('power-up-collected', pickup)
-      this.powerUpInventory.pickup(getPowerUpDefinition(pickup.powerUpId))
-      this.onPowerUpInventoryChange(this.powerUpInventory.current, true)
+      const powerUp = getPowerUpDefinition(pickup.powerUpId)
+      this.powerUpInventory.pickup(powerUp)
+      if (powerUp.autoActivateOnPickup) {
+        this.activatePowerUp()
+        this.onPowerUpInventoryChange(powerUp, true)
+      } else {
+        this.onPowerUpInventoryChange(this.powerUpInventory.current, true)
+      }
     }
     if (points > 0) {
       this.state.ringsPassed += points
@@ -269,7 +314,9 @@ export class Game {
     this.onRingAlignment(onCourse)
   }
 
-  private activatePowerUp(): void {
+  private activatePowerUp(shortcut?: string): void {
+    const storedPowerUp = this.powerUpInventory.current
+    if (!storedPowerUp || (shortcut ? storedPowerUp.shortcut !== shortcut : !storedPowerUp.autoActivateOnPickup)) return
     let activeDurationSeconds = 0
     const powerUp = this.powerUpInventory.activate({
       straightenNextRings: (count) => {
@@ -287,6 +334,15 @@ export class Game {
       quickFix: (amount) => {
         this.restoreHealth(amount)
         this.restoreFuel(amount)
+      },
+      startDebugger: (durationSeconds) => {
+        this.debuggerRemaining = durationSeconds
+        this.debuggerBreakpointSpawnRemaining = 0
+        activeDurationSeconds = durationSeconds
+      },
+      startBreakpoint: (durationSeconds) => {
+        this.breakpointRemaining = durationSeconds
+        activeDurationSeconds = durationSeconds
       },
     })
     if (!powerUp) return
@@ -319,6 +375,12 @@ export class Game {
       }
     }
     if (changed) this.publishActivePowerUpTimers()
+  }
+
+  private getDebuggerBreakpointSpawnInterval(): number {
+    const { breakpointSpawnIntervalMinSeconds, breakpointSpawnIntervalMaxSeconds } = GAME_CONFIG.powerUps
+    return breakpointSpawnIntervalMinSeconds
+      + Math.random() * (breakpointSpawnIntervalMaxSeconds - breakpointSpawnIntervalMinSeconds)
   }
 
   private publishActivePowerUpTimers(): void {

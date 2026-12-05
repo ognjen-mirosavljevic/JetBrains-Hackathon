@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { MeshBasicMaterial, PerspectiveCamera, Scene, SphereGeometry, Vector3 } from 'three'
 import { CombatSystem } from '../src/combat/CombatSystem.ts'
 import { Projectile } from '../src/combat/Projectile.ts'
+import { GAME_CONFIG } from '../src/config/GameConfig.ts'
 import { Game } from '../src/core/Game.ts'
 import { StraightFlightPath } from '../src/world/FlightPath.ts'
 
@@ -85,6 +86,7 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
   const state = { score: 0, health: 100, lifecycle: 'playing', difficulty: 'easy', elapsedTime: 1.1 }
   const destroyedEvents = []
   let autopilotImmunityRemaining = 0
+  let enemiesFrozen = false
   const context = {
     scene,
     camera: new PerspectiveCamera(),
@@ -94,6 +96,7 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
     flightProgress: 0,
     state,
     events: { emit: (name, payload) => { if (name === 'enemy-destroyed') destroyedEvents.push(payload) } },
+    areEnemiesFrozen: () => enemiesFrozen,
     awardScore() {},
     isPlayerDamageImmune: () => autopilotImmunityRemaining > 0,
     damagePlayer: (damage) => { state.health -= damage },
@@ -111,8 +114,11 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
   })
 
   combat.update(0.016)
-  context.flightProgress = 40
-  context.playerWorldPosition.set(0, 2.75, -40)
+  assert.equal(scene.children.filter((object) => object.name.startsWith('enemy-')).length, 4,
+    'the opening spawn should create a wave of four enemies')
+  const playerProgress = GAME_CONFIG.combat.enemySpawnDistance - GAME_CONFIG.combat.enemyAttackRange + 5
+  context.flightProgress = playerProgress
+  context.playerWorldPosition.set(0, 2.75, -playerProgress)
   state.elapsedTime = 1.2
   combat.update(0.016)
 
@@ -138,7 +144,7 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
     immunityProjectileGeometry,
     immunityProjectileMaterial,
     'enemy',
-    new Vector3(0, 2.75, -39),
+    context.playerWorldPosition.clone().add(new Vector3(0, 0, 1)),
     new Vector3(0, 0, -1),
     100,
     20,
@@ -154,7 +160,7 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
     immunityProjectileGeometry,
     immunityProjectileMaterial,
     'enemy',
-    new Vector3(0, 2.75, -39),
+    context.playerWorldPosition.clone().add(new Vector3(0, 0, 1)),
     new Vector3(0, 0, -1),
     100,
     20,
@@ -170,6 +176,25 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
   assert.ok(droppedEnemy)
   droppedEnemy.update(context.currentFlightPath, state.elapsedTime, 0, context.playerWorldPosition)
   const dropPosition = droppedEnemy.object.position.clone()
+  droppedEnemy.attackCooldown = 0.4
+  const frozenProjectile = new Projectile(
+    immunityProjectileGeometry,
+    immunityProjectileMaterial,
+    'enemy',
+    new Vector3(100, 100, 100),
+    new Vector3(1, 0, 0),
+    10,
+    20,
+    1,
+  )
+  combat.projectiles.push(frozenProjectile)
+  scene.add(frozenProjectile.mesh)
+  enemiesFrozen = true
+  combat.update(0.1)
+  assert.equal(droppedEnemy.object.position.equals(dropPosition), true, 'enemy movement should stop during Breakpoint')
+  assert.equal(droppedEnemy.attackCooldown, 0.4, 'enemy attack cooldowns should freeze during Breakpoint')
+  assert.equal(frozenProjectile.mesh.position.equals(new Vector3(100, 100, 100)), true, 'enemy projectiles should freeze during Breakpoint')
+  enemiesFrozen = false
   combat.destroyEnemy(combat.enemies.length - 1)
 
   assert.equal(destroyedEvents.length, 1)
@@ -258,6 +283,7 @@ test('aim locks onto an aligned enemy and fires through a point beyond it', (tes
     flightProgress: 0,
     state,
     events: { emit() {} },
+    areEnemiesFrozen: () => false,
     awardScore() {},
     damagePlayer() {},
     consumeFuel() {},

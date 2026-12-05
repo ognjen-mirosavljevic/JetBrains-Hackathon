@@ -12,6 +12,15 @@ app.innerHTML = `
     <header class="game-brand">
       <h1>Canyon <span>Run</span></h1>
     </header>
+    <aside class="combat-hud" aria-label="Combat status">
+      <div class="combat-hud__score"><span>Score</span><strong data-score>0</strong></div>
+      <div class="combat-hud__health">
+        <div class="combat-hud__health-label"><span>Hull</span><strong data-health-value>100</strong></div>
+        <div class="combat-hud__health-track" role="progressbar" aria-label="Aircraft health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+          <span data-health-bar></span>
+        </div>
+      </div>
+    </aside>
     <aside class="flight-status">
       <span class="flight-status__label">Bonus points</span>
       <strong data-rings-passed>0</strong>
@@ -21,6 +30,7 @@ app.innerHTML = `
     <div class="controls-hint">
       <span class="controls-hint__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
       <span>Steer into a channel</span>
+      <span class="controls-hint__combat">Mouse aim · hold click to fire</span>
       <span class="controls-hint__bonus">+1 per ring</span>
     </div>
   </main>
@@ -36,6 +46,14 @@ const ringPassIndicator = app.querySelector<HTMLElement>('[data-ring-pass-indica
 if (!ringPassIndicator) throw new Error('Missing ring pass indicator')
 const ringAimIndicator = app.querySelector<HTMLElement>('[data-ring-aim-indicator]')
 if (!ringAimIndicator) throw new Error('Missing ring aim indicator')
+const scoreDisplay = app.querySelector<HTMLElement>('[data-score]')
+if (!scoreDisplay) throw new Error('Missing score display')
+const healthValue = app.querySelector<HTMLElement>('[data-health-value]')
+if (!healthValue) throw new Error('Missing health value')
+const healthBar = app.querySelector<HTMLElement>('[data-health-bar]')
+if (!healthBar) throw new Error('Missing health bar')
+const healthTrack = healthBar.parentElement
+if (!healthTrack) throw new Error('Missing health track')
 let previousRingsPassed = 0
 let indicatorTimeout: number | undefined
 const game = new Game(viewport, (count) => {
@@ -61,6 +79,12 @@ const game = new Game(viewport, (count) => {
   ringAimIndicator.setAttribute('aria-label', onCourse
     ? 'On course to pass through the next ring if you hold position'
     : 'Adjust course to pass through the next ring')
+}, (score, health) => {
+  scoreDisplay.textContent = String(score)
+  healthValue.textContent = String(health)
+  healthBar.style.width = `${health}%`
+  healthTrack.setAttribute('aria-valuenow', String(health))
+  healthTrack.classList.toggle('is-critical', health <= 30)
 })
 game.start()
 

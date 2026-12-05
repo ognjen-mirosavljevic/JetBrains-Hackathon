@@ -1,4 +1,5 @@
 import { Scene } from 'three'
+import { CombatSystem } from '../combat/CombatSystem.ts'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import { Player } from '../player/Player.ts'
 import type { GameContext } from '../shared/GameContext.ts'
@@ -19,6 +20,7 @@ export class Game {
   private readonly player = new Player()
   private readonly onRingsPassed: (count: number) => void
   private readonly onRingAlignment: (onCourse: boolean) => void
+  private readonly onCombatStatus: (score: number, health: number) => void
   private readonly events = new TypedGameEventBus()
   private readonly systems: Record<GameSystemPhase, GameSystem[]> = {
     'before-player': [],
@@ -28,7 +30,7 @@ export class Game {
   private readonly state: GameState = {
     score: 0,
     ringsPassed: 0,
-    health: 100,
+    health: GAME_CONFIG.combat.playerMaxHealth,
     fuel: 100,
     speed: GAME_CONFIG.flight.forwardSpeed,
     difficulty: 'easy',
@@ -38,6 +40,7 @@ export class Game {
   }
   private path: FlightPath = new BranchingFlightPath()
   private readonly environment: Environment
+  private readonly combat: CombatSystem
   private readonly cameraController: CameraController
   private readonly loop: GameLoop
   private readonly context: GameContext
@@ -49,9 +52,11 @@ export class Game {
     container: HTMLElement,
     onRingsPassed: (count: number) => void = () => {},
     onRingAlignment: (onCourse: boolean) => void = () => {},
+    onCombatStatus: (score: number, health: number) => void = () => {},
   ) {
     this.onRingsPassed = onRingsPassed
     this.onRingAlignment = onRingAlignment
+    this.onCombatStatus = onCombatStatus
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -68,7 +73,11 @@ export class Game {
       get flightProgress() { return game.flightProgressValue },
       state: this.state,
       events: this.events,
+      awardScore: (amount, reason) => this.awardScore(amount, reason),
+      damagePlayer: (amount, sourceId) => this.damagePlayer(amount, sourceId),
     }
+    this.combat = new CombatSystem(this.renderer.instance.domElement, this.onCombatStatus)
+    this.registerSystem(this.combat)
   }
 
   start(): void {
@@ -99,7 +108,7 @@ export class Game {
     this.flightProgressValue = 0
     this.state.score = 0
     this.state.ringsPassed = 0
-    this.state.health = 100
+    this.state.health = GAME_CONFIG.combat.playerMaxHealth
     this.state.fuel = 100
     this.state.speed = GAME_CONFIG.flight.forwardSpeed
     this.state.difficulty = 'easy'
@@ -117,6 +126,7 @@ export class Game {
     this.cameraController.reset()
     this.cameraController.update(this.flightProgressValue, 0, this.player.worldPosition)
     this.onRingsPassed(this.state.ringsPassed)
+    this.onCombatStatus(this.state.score, this.state.health)
   }
 
   dispose(): void {
@@ -148,8 +158,7 @@ export class Game {
     this.updateRingAlignment(onCourse)
     if (points > 0) {
       this.state.ringsPassed += points
-      this.state.score += points
-      this.events.emit('score-awarded', { amount: points, reason: 'ring' })
+      this.awardScore(points, 'ring')
       this.onRingsPassed(this.state.ringsPassed)
     }
     this.cameraController.update(this.flightProgressValue, deltaTime, this.player.worldPosition)
@@ -164,5 +173,24 @@ export class Game {
     if (onCourse === this.previousRingAlignment) return
     this.previousRingAlignment = onCourse
     this.onRingAlignment(onCourse)
+  }
+
+  private awardScore(amount: number, reason: string): void {
+    if (amount <= 0) return
+    this.state.score += amount
+    this.events.emit('score-awarded', { amount, reason })
+    this.onCombatStatus(this.state.score, this.state.health)
+  }
+
+  private damagePlayer(amount: number, sourceId: string): void {
+    if (this.state.lifecycle !== 'playing' || amount <= 0) return
+    const previousHealth = this.state.health
+    this.state.health = Math.max(0, previousHealth - amount)
+    this.events.emit('player-damaged', { amount: previousHealth - this.state.health, sourceId })
+    this.onCombatStatus(this.state.score, this.state.health)
+    if (this.state.health !== 0) return
+
+    this.state.lifecycle = 'game-over'
+    this.events.emit('game-over', { reason: 'health' })
   }
 }

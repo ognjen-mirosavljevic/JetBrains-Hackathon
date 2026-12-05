@@ -1,0 +1,289 @@
+import {
+  BoxGeometry,
+  ConeGeometry,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Raycaster,
+  SphereGeometry,
+  Vector2,
+  Vector3,
+} from 'three'
+import { GAME_CONFIG } from '../config/GameConfig.ts'
+import type { GameContext } from '../shared/GameContext.ts'
+import type { GameSystem } from '../shared/GameSystem.ts'
+import { Enemy } from './Enemy.ts'
+import { Projectile } from './Projectile.ts'
+
+export class CombatSystem implements GameSystem {
+  private readonly canvas: HTMLCanvasElement
+  private readonly onStatusChange: (score: number, health: number) => void
+  private readonly crosshair: HTMLDivElement
+  private readonly damageFlash: HTMLDivElement
+  private readonly aimRaycaster = new Raycaster()
+  private readonly aimCoordinates = new Vector2()
+  private readonly aimPoint = new Vector3()
+  private readonly shotOrigin = new Vector3()
+  private readonly shotDirection = new Vector3()
+  private readonly enemyBodyGeometry = new ConeGeometry(0.62, 1.8, 8)
+  private readonly enemyWingGeometry = new BoxGeometry(2.8, 0.13, 0.62)
+  private readonly enemyMaterial = new MeshStandardMaterial({
+    color: 0xff725e,
+    emissive: 0x4c100e,
+    emissiveIntensity: 0.75,
+    metalness: 0.32,
+    roughness: 0.38,
+  })
+  private readonly projectileGeometry = new SphereGeometry(0.2, 8, 6)
+  private readonly playerProjectileMaterial = new MeshBasicMaterial({ color: 0x76f2ff })
+  private readonly enemyProjectileMaterial = new MeshBasicMaterial({ color: 0xff684c })
+  private readonly enemies: Enemy[] = []
+  private readonly projectiles: Projectile[] = []
+  private context?: GameContext
+  private nextSpawnTime: number = GAME_CONFIG.combat.enemyFirstSpawnDelay
+  private nextEnemyId = 1
+  private fireCooldown = 0
+  private hitFeedbackRemaining = 0
+  private isFiring = false
+  private disposed = false
+
+  constructor(canvas: HTMLCanvasElement, onStatusChange: (score: number, health: number) => void = () => {}) {
+    this.canvas = canvas
+    this.onStatusChange = onStatusChange
+    this.crosshair = document.createElement('div')
+    this.crosshair.className = 'aim-crosshair'
+    this.crosshair.setAttribute('aria-hidden', 'true')
+    this.crosshair.innerHTML = '<span></span><i></i>'
+    this.crosshair.style.left = '50%'
+    this.crosshair.style.top = '50%'
+    this.damageFlash = document.createElement('div')
+    this.damageFlash.className = 'combat-damage-flash'
+    this.damageFlash.setAttribute('aria-hidden', 'true')
+    canvas.parentElement?.append(this.crosshair, this.damageFlash)
+
+    this.enemyBodyGeometry.rotateX(Math.PI / 2)
+    canvas.addEventListener('pointermove', this.handlePointerMove)
+    canvas.addEventListener('pointerdown', this.handlePointerDown)
+    canvas.addEventListener('contextmenu', this.preventDefault)
+    window.addEventListener('pointerup', this.handlePointerUp)
+    window.addEventListener('blur', this.handleBlur)
+  }
+
+  initialize(context: GameContext): void {
+    this.context = context
+    this.onStatusChange(context.state.score, context.state.health)
+  }
+
+  update(deltaTime: number): void {
+    const context = this.context
+    if (!context || context.state.lifecycle !== 'playing') return
+
+    this.fireCooldown = Math.max(0, this.fireCooldown - deltaTime)
+    this.hitFeedbackRemaining = Math.max(0, this.hitFeedbackRemaining - deltaTime)
+    this.crosshair.classList.toggle('is-hit', this.hitFeedbackRemaining > 0)
+    if (this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
+
+    const elapsedTime = context.state.elapsedTime
+    if (elapsedTime >= this.nextSpawnTime) {
+      if (this.enemies.length < GAME_CONFIG.combat.enemyMaxCount) this.spawnEnemy()
+      const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
+      this.nextSpawnTime = elapsedTime + GAME_CONFIG.combat.enemySpawnInterval / settings.enemySpawnRateMultiplier
+    }
+
+    for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
+      const enemy = this.enemies[index]!
+      enemy.update(context.currentFlightPath, elapsedTime, deltaTime, context.playerWorldPosition)
+      const distanceAhead = enemy.distance - context.flightProgress
+      if (distanceAhead < -26) {
+        this.removeEnemy(index)
+        continue
+      }
+
+      const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
+      if (distanceAhead > 4 && distanceAhead <= GAME_CONFIG.combat.enemyAttackRange && enemy.attackCooldown === 0) {
+        enemy.beginAttack(settings.attackCooldown)
+        this.fireEnemyProjectile(enemy, settings.attackDamage)
+      }
+    }
+
+    this.updateProjectiles(deltaTime)
+  }
+
+  reset(): void {
+    for (const enemy of this.enemies) enemy.dispose()
+    for (const projectile of this.projectiles) projectile.dispose()
+    this.enemies.length = 0
+    this.projectiles.length = 0
+    this.nextSpawnTime = GAME_CONFIG.combat.enemyFirstSpawnDelay
+    this.nextEnemyId = 1
+    this.fireCooldown = 0
+    this.hitFeedbackRemaining = 0
+    this.isFiring = false
+    this.crosshair.classList.remove('is-hit')
+    this.damageFlash.classList.remove('is-active')
+    if (this.context) this.onStatusChange(this.context.state.score, this.context.state.health)
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+    this.reset()
+    this.canvas.removeEventListener('pointermove', this.handlePointerMove)
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
+    this.canvas.removeEventListener('contextmenu', this.preventDefault)
+    window.removeEventListener('pointerup', this.handlePointerUp)
+    window.removeEventListener('blur', this.handleBlur)
+    this.crosshair.remove()
+    this.damageFlash.remove()
+    this.enemyBodyGeometry.dispose()
+    this.enemyWingGeometry.dispose()
+    this.enemyMaterial.dispose()
+    this.projectileGeometry.dispose()
+    this.playerProjectileMaterial.dispose()
+    this.enemyProjectileMaterial.dispose()
+    this.disposed = true
+  }
+
+  private spawnEnemy(): void {
+    const context = this.context
+    if (!context) return
+    const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
+    const horizontalOffset = (Math.random() * 2 - 1) * Math.min(GAME_CONFIG.flight.horizontalMovementLimit - 3, 13)
+    const verticalOffset = Math.random() * 7 - 2.5
+    const enemy = new Enemy(
+      String(this.nextEnemyId++),
+      this.enemyBodyGeometry,
+      this.enemyWingGeometry,
+      this.enemyMaterial,
+      context.flightProgress + GAME_CONFIG.combat.enemySpawnDistance,
+      horizontalOffset,
+      verticalOffset,
+      settings.enemyHealthInHits,
+    )
+    enemy.beginAttack(settings.attackCooldown)
+    context.scene.add(enemy.object)
+    this.enemies.push(enemy)
+  }
+
+  private firePlayerProjectile(): void {
+    const context = this.context
+    if (!context || context.state.lifecycle !== 'playing') return
+    context.camera.updateMatrixWorld()
+    this.aimRaycaster.setFromCamera(this.aimCoordinates, context.camera)
+    this.aimPoint.copy(this.aimRaycaster.ray.origin).addScaledVector(this.aimRaycaster.ray.direction, 180)
+    this.shotOrigin.copy(context.playerWorldPosition).addScaledVector(context.playerForwardDirection, 1.55)
+    this.shotDirection.subVectors(this.aimPoint, this.shotOrigin).normalize()
+    this.projectiles.push(new Projectile(
+      this.projectileGeometry,
+      this.playerProjectileMaterial,
+      'player',
+      this.shotOrigin,
+      this.shotDirection,
+      GAME_CONFIG.combat.playerProjectileSpeed,
+      GAME_CONFIG.combat.playerProjectileDamage,
+      GAME_CONFIG.combat.playerProjectileLifetime,
+    ))
+    context.scene.add(this.projectiles[this.projectiles.length - 1]!.mesh)
+    this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
+  }
+
+  private fireEnemyProjectile(enemy: Enemy, damage: number): void {
+    const context = this.context
+    if (!context) return
+    this.shotOrigin.copy(enemy.object.position)
+    this.shotDirection.subVectors(context.playerWorldPosition, this.shotOrigin).normalize()
+    this.shotOrigin.addScaledVector(this.shotDirection, 1.1)
+    const projectile = new Projectile(
+      this.projectileGeometry,
+      this.enemyProjectileMaterial,
+      'enemy',
+      this.shotOrigin,
+      this.shotDirection,
+      GAME_CONFIG.combat.enemyProjectileSpeed,
+      damage,
+      2.8,
+    )
+    this.projectiles.push(projectile)
+    context.scene.add(projectile.mesh)
+  }
+
+  private updateProjectiles(deltaTime: number): void {
+    const context = this.context
+    if (!context) return
+
+    for (let projectileIndex = this.projectiles.length - 1; projectileIndex >= 0; projectileIndex -= 1) {
+      const projectile = this.projectiles[projectileIndex]!
+      projectile.update(deltaTime)
+      let removeProjectile = projectile.expired
+
+      if (!removeProjectile && projectile.owner === 'player') {
+        for (let enemyIndex = this.enemies.length - 1; enemyIndex >= 0; enemyIndex -= 1) {
+          const enemy = this.enemies[enemyIndex]!
+          if (!projectile.intersectsSphere(enemy.object.position, GAME_CONFIG.combat.enemyHitRadius)) continue
+
+          removeProjectile = true
+          this.hitFeedbackRemaining = 0.16
+          const destroyed = enemy.receiveHit()
+          this.crosshair.classList.add('is-hit')
+          if (destroyed) this.destroyEnemy(enemyIndex)
+          break
+        }
+      } else if (!removeProjectile && projectile.intersectsSphere(context.playerWorldPosition, GAME_CONFIG.combat.playerHitRadius)) {
+        removeProjectile = true
+        this.damagePlayer(projectile.damage, 'enemy-projectile')
+      }
+
+      if (removeProjectile) this.removeProjectile(projectileIndex)
+    }
+  }
+
+  private destroyEnemy(index: number): void {
+    const context = this.context
+    const enemy = this.enemies[index]
+    if (!context || !enemy) return
+    const score = GAME_CONFIG.combat.difficulty[context.state.difficulty].enemyPoints
+    context.events.emit('enemy-destroyed', { enemyId: enemy.id, score })
+    context.awardScore(score, 'enemy')
+    this.removeEnemy(index)
+  }
+
+  private damagePlayer(amount: number, sourceId: string): void {
+    const context = this.context
+    if (!context || context.state.lifecycle !== 'playing') return
+    context.damagePlayer(amount, sourceId)
+    this.damageFlash.classList.remove('is-active')
+    void this.damageFlash.offsetWidth
+    this.damageFlash.classList.add('is-active')
+
+    if (context.state.health === 0) this.isFiring = false
+  }
+
+  private removeEnemy(index: number): void {
+    this.enemies[index]?.dispose()
+    this.enemies.splice(index, 1)
+  }
+
+  private removeProjectile(index: number): void {
+    this.projectiles[index]?.dispose()
+    this.projectiles.splice(index, 1)
+  }
+
+  private readonly handlePointerMove = (event: PointerEvent): void => {
+    const bounds = this.canvas.getBoundingClientRect()
+    if (bounds.width === 0 || bounds.height === 0) return
+    const x = event.clientX - bounds.left
+    const y = event.clientY - bounds.top
+    this.aimCoordinates.set((x / bounds.width) * 2 - 1, -(y / bounds.height) * 2 + 1)
+    this.crosshair.style.left = `${x}px`
+    this.crosshair.style.top = `${y}px`
+  }
+
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    this.isFiring = true
+    if (this.fireCooldown === 0) this.firePlayerProjectile()
+  }
+
+  private readonly handlePointerUp = (): void => { this.isFiring = false }
+  private readonly handleBlur = (): void => { this.isFiring = false }
+  private readonly preventDefault = (event: Event): void => event.preventDefault()
+}

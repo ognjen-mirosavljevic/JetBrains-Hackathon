@@ -5,7 +5,7 @@ import { BranchingFlightPath, createFlightPathFrame, forkSpread, type FlightPath
 
 const HORIZONTAL_OFFSETS = [0, -7, 4, 10, -3, -10, 2, 8]
 const VERTICAL_OFFSETS = [0, 2.4, -2.5, 4.2, 1.2, -2.5, 4.4, 0.5]
-const RING_CLEARANCE = GAME_CONFIG.environment.ringRadius - 0.55
+const RING_CLEARANCE = GAME_CONFIG.environment.ringRadius
 
 interface BonusRing {
   readonly mesh: Mesh<TorusGeometry, MeshStandardMaterial>

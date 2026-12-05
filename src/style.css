@@ -10,6 +10,55 @@
 html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .game-shell, .game-viewport, .game-viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .game-viewport canvas { display: block; }
+.game-viewport { touch-action: none; }
+
+.aim-crosshair {
+  position: absolute;
+  z-index: 4;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.aim-crosshair span {
+  position: absolute;
+  inset: 7px;
+  border: 1px solid #8af5ff;
+  border-radius: 50%;
+  box-shadow: 0 0 10px #43dfff9c;
+}
+
+.aim-crosshair span::before, .aim-crosshair span::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background: #d3fcff;
+  content: '';
+  transform: translate(-50%, -50%);
+}
+
+.aim-crosshair span::before { width: 29px; height: 1px; }
+.aim-crosshair span::after { width: 1px; height: 29px; }
+.aim-crosshair i { position: absolute; inset: 15px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; }
+.aim-crosshair.is-hit span { border-color: #9bffb5; box-shadow: 0 0 14px #4cff83; }
+.aim-crosshair.is-hit span::before, .aim-crosshair.is-hit span::after { background: #9bffb5; }
+
+.combat-damage-flash {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 48%, #ff3c3a9c 100%);
+  pointer-events: none;
+}
+
+.combat-damage-flash.is-active { animation: combat-damage 420ms ease-out both; }
+
+@keyframes combat-damage {
+  0%, 15% { opacity: 1; }
+  100% { opacity: 0; }
+}
 
 .game-vignette {
   position: absolute;
@@ -40,6 +89,30 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 }
 
 .game-brand h1 span { color: #ffcc82; }
+
+.combat-hud {
+  position: absolute;
+  z-index: 2;
+  top: clamp(88px, 11vh, 118px);
+  left: clamp(18px, 3.5vw, 52px);
+  display: grid;
+  gap: 12px;
+  min-width: 154px;
+  padding: 11px 14px;
+  border: 1px solid #ffffff2e;
+  border-radius: 12px;
+  background: #132f38b5;
+  box-shadow: 0 4px 20px #172c3340;
+  backdrop-filter: blur(10px);
+}
+
+.combat-hud__score, .combat-hud__health-label { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.combat-hud__score span, .combat-hud__health-label span { color: #f4dfc6; font-size: 10px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.combat-hud__score strong { color: #8af5ff; font-size: 21px; font-variant-numeric: tabular-nums; }
+.combat-hud__health-label strong { font-size: 12px; font-variant-numeric: tabular-nums; }
+.combat-hud__health-track { height: 7px; overflow: hidden; border-radius: 8px; background: #061820; }
+.combat-hud__health-track span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #ffae57, #78f2a4); transition: width 120ms linear; }
+.combat-hud__health-track.is-critical span { background: #ff5b50; }
 
 .flight-status, .controls-hint {
   border: 1px solid #ffffff2e;
@@ -147,13 +220,20 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 }
 
 .controls-hint__bonus { color: #ffd699; border-left: 1px solid #ffffff35; padding-left: 12px; }
+.controls-hint__combat { color: #9defff; }
 
 @media (max-width: 410px) {
-  .controls-hint { gap: 8px; font-size: 11px; }
+  .controls-hint { gap: 6px; font-size: 10px; }
   .controls-hint kbd { width: 19px; }
-  .controls-hint__bonus { padding-left: 8px; }
+  .controls-hint__bonus { padding-left: 6px; }
+}
+
+@media (max-width: 520px) {
+  .controls-hint { flex-wrap: wrap; justify-content: center; width: calc(100% - 24px); white-space: normal; }
+  .controls-hint__combat { flex-basis: 100%; text-align: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ring-pass-indicator.is-active { animation: none; opacity: 1; }
+  .combat-damage-flash.is-active { animation-duration: 1ms; }
 }

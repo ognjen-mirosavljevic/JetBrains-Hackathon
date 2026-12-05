@@ -18,6 +18,7 @@ export class Environment {
   private readonly root = new Group()
   private readonly scenery: CanyonScenery
   private readonly frame = createFlightPathFrame()
+  private readonly playerFrame = createFlightPathFrame()
   private readonly backward = new Vector3()
   private readonly ringMatrix = new Matrix4()
   private readonly previousPosition = new Vector3()
@@ -25,6 +26,9 @@ export class Environment {
   private readonly ringGeometry = new TorusGeometry(GAME_CONFIG.environment.ringRadius, 0.19, 12, 52)
   private readonly ringMaterial = new MeshStandardMaterial({
     color: 0xfaa739, emissive: 0xff960f, emissiveIntensity: 1.2, roughness: 0.32, metalness: 0.26,
+  })
+  private readonly onCourseMaterial = new MeshStandardMaterial({
+    color: 0x50f28a, emissive: 0x24e875, emissiveIntensity: 1.8, roughness: 0.32, metalness: 0.26,
   })
   private readonly passedMaterial = new MeshStandardMaterial({
     color: 0x96ffd9, emissive: 0x54f2a4, emissiveIntensity: 1.4,
@@ -52,10 +56,14 @@ export class Environment {
     this.hasPreviousPosition = false
   }
 
-  update(progress: number, playerPosition: Vector3, elapsedTime: number): number {
+  update(progress: number, playerPosition: Vector3, elapsedTime: number): { points: number; onCourse: boolean } {
     this.scenery.update(progress, playerPosition, elapsedTime)
     const canyon = this.path instanceof BranchingFlightPath ? this.path : null
     const { ringSpacing } = GAME_CONFIG.environment
+    this.path.sample(progress, this.playerFrame)
+    this.crossing.copy(playerPosition).sub(this.playerFrame.position)
+    const playerHorizontal = this.crossing.dot(this.playerFrame.right)
+    const playerVertical = this.crossing.dot(this.playerFrame.up) - GAME_CONFIG.flight.playerBaseHeight
     let points = 0
 
     for (const ring of this.rings) {
@@ -82,9 +90,30 @@ export class Environment {
       }
     }
 
+    let nextRingDistance = Number.POSITIVE_INFINITY
+    let onCourse = false
+    let targetRing: BonusRing | undefined
+    for (const ring of this.rings) {
+      if (!ring.mesh.visible || ring.passed || ring.distance < progress || ring.distance >= nextRingDistance) continue
+
+      targetRing = ring
+      nextRingDistance = ring.distance
+      const offset = (ring.distance / ringSpacing - 1) % HORIZONTAL_OFFSETS.length
+      const horizontalDistance = playerHorizontal - HORIZONTAL_OFFSETS[offset]!
+      const verticalDistance = playerVertical - VERTICAL_OFFSETS[offset]!
+      onCourse = horizontalDistance * horizontalDistance + verticalDistance * verticalDistance <= RING_CLEARANCE * RING_CLEARANCE
+    }
+
+    for (const ring of this.rings) {
+      if (!ring.passed && ring.mesh.material === this.onCourseMaterial && ring !== targetRing) {
+        ring.mesh.material = this.ringMaterial
+      }
+    }
+    if (targetRing) targetRing.mesh.material = onCourse ? this.onCourseMaterial : this.ringMaterial
+
     this.previousPosition.copy(playerPosition)
     this.hasPreviousPosition = true
-    return points
+    return { points, onCourse }
   }
 
   reset(): void {
@@ -102,6 +131,7 @@ export class Environment {
     this.root.removeFromParent()
     this.ringGeometry.dispose()
     this.ringMaterial.dispose()
+    this.onCourseMaterial.dispose()
     this.passedMaterial.dispose()
   }
 

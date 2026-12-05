@@ -18,6 +18,7 @@ export class Game {
   private readonly input = new InputManager()
   private readonly player = new Player()
   private readonly onRingsPassed: (count: number) => void
+  private readonly onRingAlignment: (onCourse: boolean) => void
   private readonly events = new TypedGameEventBus()
   private readonly systems: Record<GameSystemPhase, GameSystem[]> = {
     'before-player': [],
@@ -41,10 +42,16 @@ export class Game {
   private readonly loop: GameLoop
   private readonly context: GameContext
   private flightProgressValue = 0
+  private previousRingAlignment: boolean | undefined
   private disposed = false
 
-  constructor(container: HTMLElement, onRingsPassed: (count: number) => void = () => {}) {
+  constructor(
+    container: HTMLElement,
+    onRingsPassed: (count: number) => void = () => {},
+    onRingAlignment: (onCourse: boolean) => void = () => {},
+  ) {
     this.onRingsPassed = onRingsPassed
+    this.onRingAlignment = onRingAlignment
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -104,7 +111,9 @@ export class Game {
     if (this.path instanceof BranchingFlightPath) this.path.reset()
     Object.values(this.systems).flat().forEach((system) => system.reset())
     this.environment.reset()
-    this.environment.update(this.flightProgressValue, this.player.worldPosition, 0)
+    const { onCourse } = this.environment.update(this.flightProgressValue, this.player.worldPosition, 0)
+    this.previousRingAlignment = undefined
+    this.updateRingAlignment(onCourse)
     this.cameraController.reset()
     this.cameraController.update(this.flightProgressValue, 0, this.player.worldPosition)
     this.onRingsPassed(this.state.ringsPassed)
@@ -135,11 +144,12 @@ export class Game {
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
     this.player.update(this.path, this.flightProgressValue, this.input.movement, deltaTime)
-    const ringsPassed = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
-    if (ringsPassed > 0) {
-      this.state.ringsPassed += ringsPassed
-      this.state.score += ringsPassed
-      this.events.emit('score-awarded', { amount: ringsPassed, reason: 'ring' })
+    const { points, onCourse } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
+    this.updateRingAlignment(onCourse)
+    if (points > 0) {
+      this.state.ringsPassed += points
+      this.state.score += points
+      this.events.emit('score-awarded', { amount: points, reason: 'ring' })
       this.onRingsPassed(this.state.ringsPassed)
     }
     this.cameraController.update(this.flightProgressValue, deltaTime, this.player.worldPosition)
@@ -149,4 +159,10 @@ export class Game {
   }
 
   private readonly handleResize = (): void => this.renderer.resize()
+
+  private updateRingAlignment(onCourse: boolean): void {
+    if (onCourse === this.previousRingAlignment) return
+    this.previousRingAlignment = onCourse
+    this.onRingAlignment(onCourse)
+  }
 }

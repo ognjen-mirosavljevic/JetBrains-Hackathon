@@ -16,6 +16,7 @@ app.innerHTML = `
       <span class="flight-status__label">Bonus points</span>
       <strong data-rings-passed>0</strong>
       <span class="ring-pass-indicator" data-ring-pass-indicator role="status"></span>
+      <span class="ring-aim-indicator" data-ring-aim-indicator role="status">Checking next ring</span>
     </aside>
     <div class="controls-hint">
       <span class="controls-hint__keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
@@ -33,6 +34,8 @@ if (!ringsPassed) throw new Error('Missing ring counter')
 
 const ringPassIndicator = app.querySelector<HTMLElement>('[data-ring-pass-indicator]')
 if (!ringPassIndicator) throw new Error('Missing ring pass indicator')
+const ringAimIndicator = app.querySelector<HTMLElement>('[data-ring-aim-indicator]')
+if (!ringAimIndicator) throw new Error('Missing ring aim indicator')
 let previousRingsPassed = 0
 let indicatorTimeout: number | undefined
 const game = new Game(viewport, (count) => {
@@ -52,6 +55,12 @@ const game = new Game(viewport, (count) => {
     ringPassIndicator.classList.remove('is-active')
     indicatorTimeout = undefined
   }, 1550)
+}, (onCourse) => {
+  ringAimIndicator.classList.toggle('is-aligned', onCourse)
+  ringAimIndicator.textContent = onCourse ? 'ON COURSE · HOLD' : 'ADJUST COURSE'
+  ringAimIndicator.setAttribute('aria-label', onCourse
+    ? 'On course to pass through the next ring if you hold position'
+    : 'Adjust course to pass through the next ring')
 })
 game.start()
 

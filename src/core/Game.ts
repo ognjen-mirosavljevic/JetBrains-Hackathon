@@ -2,13 +2,16 @@ import { Scene } from 'three'
 import { CombatSystem } from '../combat/CombatSystem.ts'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import { FuelSystem, applyFuelChange } from '../gameplay/FuelSystem.ts'
+import { applyHealthChange } from '../gameplay/HealthSystem.ts'
 import { BREAKPOINT_POWER_UP, getPowerUpDefinition, PowerUpInventory, selectEnemyPowerUpDrop, type PowerUpDefinition } from '../gameplay/PowerUpInventory.ts'
 import { advanceSpeedProgressionTime, getBreakpointSpeedMultiplier, getProgressionMultiplier } from '../gameplay/Progression.ts'
+import { applyRouteBonusScore, getRouteBonusDefinition, getRouteBonusFuelRestore, getRouteBonusHealthRestore, type RouteBonusDefinition } from '../gameplay/RouteBonus.ts'
 import { Player } from '../player/Player.ts'
 import type { GameContext } from '../shared/GameContext.ts'
 import { TypedGameEventBus, type GameEventMap } from '../shared/GameEvents.ts'
 import type { GameState } from '../shared/GameState.ts'
 import type { GameSystem, GameSystemPhase } from '../shared/GameSystem.ts'
+import { setActiveRouteBonus } from '../shared/RouteBonus.ts'
 import { Environment } from '../world/Environment.ts'
 import { BranchingFlightPath, type FlightPath } from '../world/FlightPath.ts'
 import { CameraController } from './CameraController.ts'
@@ -21,7 +24,7 @@ export class Game {
   private readonly renderer: Renderer
   private readonly input = new InputManager()
   private readonly player = new Player()
-  private readonly onRingsPassed: (count: number) => void
+  private readonly onRingsPassed: (count: number, scoreAdded: number) => void
   private readonly onRingAlignment: (onCourse: boolean) => void
   private readonly onCombatStatus: (score: number, health: number) => void
   private readonly onFuelStatus: (fuel: number) => void
@@ -30,6 +33,8 @@ export class Game {
   private readonly onSpeed: (speed: number, fuelDrainPerSecond: number) => void
   private readonly onPowerUpInventoryChange: (powerUp: PowerUpDefinition | null, justPickedUp: boolean) => void
   private readonly onActivePowerUpTimersChange: (timers: { name: string; remainingSeconds: number }[]) => void
+  private readonly onRouteBonusChange: (bonus: RouteBonusDefinition | null) => void
+  private readonly onRouteBonusFeedback: (message: string) => void
   private readonly activePowerUpTimers = new Map<string, { name: string; remainingSeconds: number; displayedTenths: number }>()
   private readonly powerUpInventory = new PowerUpInventory()
   private readonly events = new TypedGameEventBus()
@@ -45,6 +50,7 @@ export class Game {
     fuel: GAME_CONFIG.fuel.max,
     speed: GAME_CONFIG.flight.forwardSpeed,
     difficulty: 'easy',
+    routeBonus: null,
     elapsedTime: 0,
     remainingRoundTime: GAME_CONFIG.round.durationSeconds,
     lifecycle: 'playing',
@@ -69,7 +75,7 @@ export class Game {
 
   constructor(
     container: HTMLElement,
-    onRingsPassed: (count: number) => void = () => {},
+    onRingsPassed: (count: number, scoreAdded: number) => void = () => {},
     onRingAlignment: (onCourse: boolean) => void = () => {},
     onCombatStatus: (score: number, health: number) => void = () => {},
     onFuelStatus: (fuel: number) => void = () => {},
@@ -78,6 +84,8 @@ export class Game {
     onSpeed: (speed: number, fuelDrainPerSecond: number) => void = () => {},
     onPowerUpInventoryChange: (powerUp: PowerUpDefinition | null, justPickedUp: boolean) => void = () => {},
     onActivePowerUpTimersChange: (timers: { name: string; remainingSeconds: number }[]) => void = () => {},
+    onRouteBonusChange: (bonus: RouteBonusDefinition | null) => void = () => {},
+    onRouteBonusFeedback: (message: string) => void = () => {},
   ) {
     this.onRingsPassed = onRingsPassed
     this.onRingAlignment = onRingAlignment
@@ -88,6 +96,8 @@ export class Game {
     this.onSpeed = onSpeed
     this.onPowerUpInventoryChange = onPowerUpInventoryChange
     this.onActivePowerUpTimersChange = onActivePowerUpTimersChange
+    this.onRouteBonusChange = onRouteBonusChange
+    this.onRouteBonusFeedback = onRouteBonusFeedback
     this.renderer = new Renderer(container)
     this.scene.add(this.player.object)
     this.environment = new Environment(this.scene, this.path)
@@ -178,6 +188,7 @@ export class Game {
     this.state.fuel = GAME_CONFIG.fuel.max
     this.state.speed = GAME_CONFIG.flight.forwardSpeed
     this.state.difficulty = 'easy'
+    setActiveRouteBonus(this.state, null)
     this.state.elapsedTime = 0
     this.state.remainingRoundTime = GAME_CONFIG.round.durationSeconds
     this.state.lifecycle = 'playing'
@@ -192,7 +203,7 @@ export class Game {
     this.updateRingAlignment(onCourse)
     this.cameraController.reset()
     this.cameraController.update(this.flightProgressValue, 0, this.player.worldPosition)
-    this.onRingsPassed(this.state.ringsPassed)
+    this.onRingsPassed(this.state.ringsPassed, 0)
     this.onCombatStatus(this.state.score, this.state.health)
     this.onFuelStatus(this.state.fuel)
     this.onElapsedTime(this.state.elapsedTime)
@@ -200,6 +211,7 @@ export class Game {
     this.onPowerUpInventoryChange(null, false)
     this.activePowerUpTimers.clear()
     this.onActivePowerUpTimersChange([])
+    this.onRouteBonusChange(null)
   }
 
   dispose(): void {
@@ -276,11 +288,29 @@ export class Game {
       deltaTime,
       this.state.speed / GAME_CONFIG.flight.forwardSpeed,
     )
+    if (this.path instanceof BranchingFlightPath) {
+      const selection = this.path.consumeRouteSelection()
+      if (selection) {
+        setActiveRouteBonus(this.state, selection.bonusId)
+        this.events.emit('route-selected', {
+          ...selection,
+          difficulty: this.state.difficulty,
+        })
+        this.onRouteBonusChange(getRouteBonusDefinition(this.state.routeBonus))
+      }
+    }
     const { points, onCourse, collectedRings, collectedPowerUps } = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
     this.updateRingAlignment(onCourse)
     for (const ring of collectedRings) {
       this.events.emit('ring-collected', ring)
-      this.restoreFuel(GAME_CONFIG.fuel.ringRestore)
+      const restoredFuel = this.restoreFuel(getRouteBonusFuelRestore(GAME_CONFIG.fuel.ringRestore, this.state.routeBonus))
+      if (restoredFuel > 0 && this.state.routeBonus === 'code-completion') {
+        this.onRouteBonusFeedback(`+${restoredFuel.toFixed(1)} FUEL`)
+      }
+      const restoredHealth = this.restoreHealth(getRouteBonusHealthRestore(this.state.routeBonus))
+      if (restoredHealth > 0 && this.state.routeBonus === 'quick-fix') {
+        this.onRouteBonusFeedback(`+${restoredHealth} HP`)
+      }
     }
     for (const pickup of collectedPowerUps) {
       this.events.emit('power-up-collected', pickup)
@@ -295,8 +325,8 @@ export class Game {
     }
     if (points > 0) {
       this.state.ringsPassed += points
-      this.awardScore(points * GAME_CONFIG.scoring.ringBonusPoints, 'ring')
-      this.onRingsPassed(this.state.ringsPassed)
+      const scoreAdded = this.awardScore(points * GAME_CONFIG.scoring.ringBonusPoints, 'ring')
+      this.onRingsPassed(this.state.ringsPassed, scoreAdded)
     }
     this.cameraController.update(this.flightProgressValue, deltaTime, this.player.worldPosition)
     this.systems.gameplay.forEach((system) => system.update(deltaTime))
@@ -390,17 +420,20 @@ export class Game {
     })))
   }
 
-  private awardScore(amount: number, reason: string): void {
-    if (amount <= 0) return
-    this.state.score += amount
-    this.events.emit('score-awarded', { amount, reason })
+  private awardScore(amount: number, reason: string): number {
+    if (amount <= 0) return 0
+    const awarded = applyRouteBonusScore(amount, this.state.routeBonus)
+    this.state.score += awarded
+    this.events.emit('score-awarded', { amount: awarded, reason })
     this.onCombatStatus(this.state.score, this.state.health)
+    if (this.state.routeBonus === 'refactor') this.onRouteBonusFeedback(`2× SCORE · +${awarded} PTS`)
+    return awarded
   }
 
   private damagePlayer(amount: number, sourceId: string): void {
     if (this.state.lifecycle !== 'playing' || this.autopilotImmunityRemaining > 0 || amount <= 0) return
     const previousHealth = this.state.health
-    this.state.health = Math.max(0, previousHealth - amount)
+    this.state.health = applyHealthChange(previousHealth, -amount)
     this.events.emit('player-damaged', { amount: previousHealth - this.state.health, sourceId })
     this.onCombatStatus(this.state.score, this.state.health)
     if (this.state.health !== 0) return
@@ -418,7 +451,7 @@ export class Game {
   private restoreHealth(amount: number): number {
     if (this.state.lifecycle !== 'playing' || amount <= 0) return 0
     const previousHealth = this.state.health
-    this.state.health = Math.min(GAME_CONFIG.combat.playerMaxHealth, previousHealth + amount)
+    this.state.health = applyHealthChange(previousHealth, amount)
     const restored = this.state.health - previousHealth
     if (restored > 0) this.onCombatStatus(this.state.score, this.state.health)
     return restored

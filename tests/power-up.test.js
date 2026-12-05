@@ -30,7 +30,7 @@ test('Ring Refactor has no duration and straightens exactly four rings when acti
   assert.equal(inventory.activate({ straightenNextRings: () => assert.fail('empty inventory should not activate') }), null)
 })
 
-test('Autopilot displays PyCharm, lasts five seconds, and steers through rings for four seconds', () => {
+test('Air Pilot displays PyCharm, lasts five seconds, and steers through rings for four seconds', () => {
   const inventory = new PowerUpInventory()
   let steeringDuration = 0
   let immunityDuration = 0
@@ -46,6 +46,7 @@ test('Autopilot displays PyCharm, lasts five seconds, and steers through rings f
   })
 
   assert.equal(activated, AUTOPILOT_POWER_UP)
+  assert.equal(AUTOPILOT_POWER_UP.name, 'Air Pilot')
   assert.equal(AUTOPILOT_POWER_UP.icon, '/icons/pycharm.svg')
   assert.equal(AUTOPILOT_POWER_UP.durationSeconds, 5)
   assert.equal(steeringDuration, GAME_CONFIG.powerUps.autopilotSteeringSeconds)

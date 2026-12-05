@@ -28,6 +28,22 @@ export function getEnemyMaxCount(elapsedTime: number): number {
   return Math.min(enemyMaxCountCap, enemyMaxCount + completedIntervals * enemyMaxCountIncrease)
 }
 
+export function getEnemyHealth(elapsedTime: number, difficulty: Difficulty, random: () => number = Math.random): number {
+  const { enemyHealthInHits } = GAME_CONFIG.combat.difficulty[difficulty]
+  const { mediumStartsAtSeconds, hardStartsAtSeconds, mediumSpawnChance, hardSpawnChance } = GAME_CONFIG.combat.enemyHealthProgression
+  const time = Math.max(0, elapsedTime)
+  if (enemyHealthInHits >= 3 || time < mediumStartsAtSeconds) return enemyHealthInHits
+
+  const roll = random()
+  if (time >= hardStartsAtSeconds && enemyHealthInHits < 3 && roll < hardSpawnChance) return 3
+  if (enemyHealthInHits >= 2) return enemyHealthInHits
+
+  const mediumRoll = time >= hardStartsAtSeconds
+    ? (roll - hardSpawnChance) / (1 - hardSpawnChance)
+    : roll
+  return mediumRoll < mediumSpawnChance ? 2 : enemyHealthInHits
+}
+
 export function getBreakpointSpeedMultiplier(elapsedSeconds: number): number {
   const { breakpointDurationSeconds, breakpointDecelerationRate } = GAME_CONFIG.powerUps
   if (elapsedSeconds <= 0 || elapsedSeconds >= breakpointDurationSeconds) return 1

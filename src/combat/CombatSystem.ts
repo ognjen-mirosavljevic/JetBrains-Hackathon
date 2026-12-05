@@ -9,7 +9,7 @@ import {
   Vector3,
 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
-import { getEnemyAttackInterval, getEnemyMaxCount, getEnemySpawnInterval } from '../gameplay/Progression.ts'
+import { getEnemyAttackInterval, getEnemyHealth, getEnemyMaxCount, getEnemySpawnInterval } from '../gameplay/Progression.ts'
 import type { GameContext } from '../shared/GameContext.ts'
 import type { GameSystem } from '../shared/GameSystem.ts'
 import { Enemy } from './Enemy.ts'
@@ -19,6 +19,7 @@ export class CombatSystem implements GameSystem {
   private readonly canvas: HTMLCanvasElement
   private readonly onStatusChange: (score: number, health: number) => void
   private readonly crosshair: HTMLDivElement
+  private readonly targetStatus: HTMLDivElement
   private readonly damageFlash: HTMLDivElement
   private readonly aimRaycaster = new Raycaster()
   private readonly aimCoordinates = new Vector2()
@@ -30,8 +31,8 @@ export class CombatSystem implements GameSystem {
   private readonly enemyBodyGeometry = new ConeGeometry(0.62, 1.8, 8)
   private readonly enemyWingGeometry = new BoxGeometry(2.8, 0.13, 0.62)
   private readonly enemyMaterial = new MeshStandardMaterial({
-    color: 0xff725e,
-    emissive: 0x4c100e,
+    color: 0xffffff,
+    emissive: 0xffffff,
     emissiveIntensity: 0.75,
     metalness: 0.32,
     roughness: 0.38,
@@ -61,10 +62,16 @@ export class CombatSystem implements GameSystem {
     this.crosshair.innerHTML = '<span></span><i></i>'
     this.crosshair.style.left = '50%'
     this.crosshair.style.top = '50%'
+    this.targetStatus = document.createElement('div')
+    this.targetStatus.className = 'combat-target-status'
+    this.targetStatus.setAttribute('aria-hidden', 'true')
+    this.targetStatus.hidden = true
+    this.targetStatus.style.left = '50%'
+    this.targetStatus.style.top = '50%'
     this.damageFlash = document.createElement('div')
     this.damageFlash.className = 'combat-damage-flash'
     this.damageFlash.setAttribute('aria-hidden', 'true')
-    canvas.parentElement?.append(this.crosshair, this.damageFlash)
+    canvas.parentElement?.append(this.crosshair, this.targetStatus, this.damageFlash)
 
     this.enemyBodyGeometry.rotateX(Math.PI / 2)
     canvas.addEventListener('pointermove', this.handlePointerMove)
@@ -84,6 +91,7 @@ export class CombatSystem implements GameSystem {
     if (!context || context.state.lifecycle !== 'playing') {
       this.lockedEnemy = undefined
       this.crosshair.classList.remove('is-locked')
+      this.targetStatus.hidden = true
       return
     }
 
@@ -109,15 +117,16 @@ export class CombatSystem implements GameSystem {
     if (!enemiesFrozen) {
       for (let index = this.enemies.length - 1; index >= 0; index -= 1) {
         const enemy = this.enemies[index]!
-        enemy.update(context.currentFlightPath, elapsedTime, deltaTime, context.playerWorldPosition)
         const distanceAhead = enemy.distance - context.flightProgress
         if (distanceAhead < -26) {
           this.removeEnemy(index)
           continue
         }
 
+        const inAttackRange = distanceAhead > 4 && distanceAhead <= GAME_CONFIG.combat.enemyAttackRange
+        enemy.update(context.currentFlightPath, elapsedTime, deltaTime, context.playerWorldPosition, inAttackRange)
         const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
-        if (distanceAhead > 4 && distanceAhead <= GAME_CONFIG.combat.enemyAttackRange && enemy.attackCooldown === 0) {
+        if (inAttackRange && enemy.attackCooldown === 0) {
           enemy.beginAttack(getEnemyAttackInterval(context.state.difficulty))
           this.fireEnemyProjectile(enemy, settings.attackDamage)
         }
@@ -149,6 +158,8 @@ export class CombatSystem implements GameSystem {
     this.lockedEnemy = undefined
     this.crosshair.classList.remove('is-hit')
     this.crosshair.classList.remove('is-locked')
+    this.targetStatus.hidden = true
+    this.targetStatus.textContent = ''
     this.damageFlash.classList.remove('is-active')
     if (this.context) this.onStatusChange(this.context.state.score, this.context.state.health)
   }
@@ -162,6 +173,7 @@ export class CombatSystem implements GameSystem {
     window.removeEventListener('pointerup', this.handlePointerUp)
     window.removeEventListener('blur', this.handleBlur)
     this.crosshair.remove()
+    this.targetStatus.remove()
     this.damageFlash.remove()
     this.enemyBodyGeometry.dispose()
     this.enemyWingGeometry.dispose()
@@ -175,7 +187,7 @@ export class CombatSystem implements GameSystem {
   private spawnEnemy(distance?: number): void {
     const context = this.context
     if (!context) return
-    const settings = GAME_CONFIG.combat.difficulty[context.state.difficulty]
+    const enemyHealth = getEnemyHealth(context.state.elapsedTime, context.state.difficulty)
     const horizontalOffset = (Math.random() * 2 - 1) * Math.min(GAME_CONFIG.flight.horizontalMovementLimit - 3, 13)
     const verticalOffset = Math.random() * 7 - 2.5
     const enemy = new Enemy(
@@ -186,7 +198,7 @@ export class CombatSystem implements GameSystem {
       distance ?? context.flightProgress + GAME_CONFIG.combat.enemySpawnDistance,
       horizontalOffset,
       verticalOffset,
-      settings.enemyHealthInHits,
+      enemyHealth,
     )
     context.scene.add(enemy.object)
     this.enemies.push(enemy)
@@ -268,6 +280,10 @@ export class CombatSystem implements GameSystem {
       this.lockedEnemy = enemy
     }
     this.crosshair.classList.toggle('is-locked', this.lockedEnemy !== undefined)
+    this.targetStatus.hidden = this.lockedEnemy === undefined
+    if (this.lockedEnemy) {
+      this.targetStatus.textContent = `${context.state.difficulty.toUpperCase()} · ${this.lockedEnemy.health}/${this.lockedEnemy.maxHealth} HP`
+    }
   }
 
   private fireEnemyProjectile(enemy: Enemy, damage: number): void {
@@ -321,7 +337,7 @@ export class CombatSystem implements GameSystem {
   private hitEnemy(index: number): void {
     const enemy = this.enemies[index]
     if (!enemy) return
-    this.hitFeedbackRemaining = 0.16
+    this.hitFeedbackRemaining = 0.42
     const destroyed = enemy.receiveHit()
     this.crosshair.classList.add('is-hit')
     if (destroyed) this.destroyEnemy(index)
@@ -371,6 +387,8 @@ export class CombatSystem implements GameSystem {
     this.aimCoordinates.set((x / bounds.width) * 2 - 1, -(y / bounds.height) * 2 + 1)
     this.crosshair.style.left = `${x}px`
     this.crosshair.style.top = `${y}px`
+    this.targetStatus.style.left = `${x}px`
+    this.targetStatus.style.top = `${y}px`
   }
 
   private readonly handlePointerDown = (event: PointerEvent): void => {

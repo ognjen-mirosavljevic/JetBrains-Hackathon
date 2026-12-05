@@ -1,8 +1,9 @@
 import type { Difficulty } from './Difficulty.ts'
+import type { RouteBonusState } from './RouteBonus.ts'
 
 export type GameLifecycleState = 'main-menu' | 'nickname-entry' | 'playing' | 'paused' | 'game-over' | 'results'
 
-export interface GameState {
+export interface GameState extends RouteBonusState {
   score: number
   ringsPassed: number
   health: number

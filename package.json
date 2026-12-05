@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "node --experimental-strip-types --test tests/combat.test.js tests/environment.test.js tests/fuel.test.js tests/input-manager.test.js tests/leaderboard.test.js tests/player.test.js tests/power-up.test.js",
+    "test": "node --experimental-strip-types --test tests/combat.test.js tests/environment.test.js tests/fuel.test.js tests/input-manager.test.js tests/leaderboard.test.js tests/player.test.js tests/power-up.test.js tests/route-bonus.test.js",
     "preview": "vite preview"
   },
   "devDependencies": {

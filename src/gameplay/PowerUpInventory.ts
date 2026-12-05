@@ -34,7 +34,7 @@ export const RING_REFACTOR_POWER_UP: PowerUpDefinition = {
 
 export const AUTOPILOT_POWER_UP: PowerUpDefinition = {
   id: 'autopilot',
-  name: 'Autopilot',
+  name: 'Air Pilot',
   icon: '/icons/pycharm.svg',
   description: `Steers through rings automatically for ${GAME_CONFIG.powerUps.autopilotSteeringSeconds}s.`,
   durationSeconds: GAME_CONFIG.powerUps.autopilotDurationSeconds,

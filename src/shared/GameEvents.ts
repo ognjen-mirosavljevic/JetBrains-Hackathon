@@ -1,5 +1,6 @@
 import type { Vector3 } from 'three'
 import type { Difficulty } from './Difficulty.ts'
+import type { RouteBonusId, RoutePosition } from './RouteBonus.ts'
 
 export interface GameEventMap {
   'enemy-destroyed': { readonly enemyId: string; readonly score: number; readonly position: Vector3; readonly distance: number }
@@ -10,7 +11,7 @@ export interface GameEventMap {
   'fuel-restored': { readonly amount: number }
   'score-awarded': { readonly amount: number; readonly reason: string }
   'difficulty-changed': { readonly difficulty: Difficulty }
-  'route-selected': { readonly routeId: string; readonly difficulty: Difficulty }
+  'route-selected': { readonly routeId: string; readonly difficulty: Difficulty; readonly position: RoutePosition; readonly bonusId: RouteBonusId }
   'game-over': { readonly reason: 'health' | 'fuel' | 'time' }
 }
 

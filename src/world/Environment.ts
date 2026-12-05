@@ -1,6 +1,8 @@
-import { BoxGeometry, BufferGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RGBAFormat, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, UnsignedByteType, Vector2, Vector3 } from 'three'
+import { BoxGeometry, BufferGeometry, DataTexture, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RGBAFormat, Scene, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, UnsignedByteType, Vector2, Vector3 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
+import { getRouteBonusDefinition, type RouteBonusDefinition } from '../gameplay/RouteBonus.ts'
 import type { PowerUpId } from '../gameplay/PowerUpInventory.ts'
+import type { RouteBonusId, RoutePosition } from '../shared/RouteBonus.ts'
 import { CanyonScenery } from './CanyonScenery.ts'
 import { BranchingFlightPath, createFlightPathFrame, forkSpread, type FlightPath } from './FlightPath.ts'
 
@@ -8,6 +10,89 @@ const HORIZONTAL_OFFSETS = [0, -7, 4, 10, -3, -10, 2, 8]
 const VERTICAL_OFFSETS = [0, 2.4, -2.5, 4.2, 1.2, -2.5, 4.4, 0.5]
 const RING_CLEARANCE = GAME_CONFIG.environment.ringRadius
 const QUESTION_MARK = ['00100', '00000', '00100', '00010', '00001', '10001', '01110']
+const ROUTE_BONUS_POSITIONS: Record<RoutePosition, number> = { left: -1, middle: 0, right: 1 }
+const ROUTE_BONUS_FONT: Record<string, readonly string[]> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  G: ['01111', '10000', '10000', '10111', '10001', '10001', '01111'],
+  H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+  K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+  S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  '+': ['00000', '00100', '00100', '11111', '00100', '00100', '00000'],
+  '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+}
+
+function createRouteBonusLabelTexture(definition: RouteBonusDefinition): DataTexture {
+  const width = 512
+  const height = 96
+  const scale = 5
+  const pixels = new Uint8Array(width * height * 4)
+  const red = (definition.color >> 16) & 0xff
+  const green = (definition.color >> 8) & 0xff
+  const blue = definition.color & 0xff
+  const setPixel = (x: number, y: number, color: readonly [number, number, number, number]): void => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return
+    const offset = (y * width + x) * 4
+    pixels[offset] = color[0]
+    pixels[offset + 1] = color[1]
+    pixels[offset + 2] = color[2]
+    pixels[offset + 3] = color[3]
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const border = x < 3 || x >= width - 3 || y < 3 || y >= height - 3
+      const stripe = y >= 3 && y < 8
+      setPixel(x, y, border || stripe
+        ? [red, green, blue, 245]
+        : [6, 18, 26, 225])
+    }
+  }
+
+  for (const [lineIndex, line] of [definition.entranceLabel, definition.entranceEffect].entries()) {
+    const top = 10 + lineIndex * 42
+    let left = 12
+    for (const character of line) {
+      const glyph = ROUTE_BONUS_FONT[character]
+      if (glyph) {
+        for (let row = 0; row < glyph.length; row += 1) {
+          for (let column = 0; column < glyph[row]!.length; column += 1) {
+            if (glyph[row]![column] !== '1') continue
+            for (let y = 0; y < scale; y += 1) {
+              for (let x = 0; x < scale; x += 1) {
+                setPixel(left + column * scale + x, top + row * scale + y, [255, 255, 244, 255])
+              }
+            }
+          }
+        }
+      }
+      left += scale * 6
+    }
+  }
+
+  const texture = new DataTexture(pixels, width, height, RGBAFormat, UnsignedByteType)
+  texture.colorSpace = SRGBColorSpace
+  texture.flipY = true
+  texture.needsUpdate = true
+  return texture
+}
 
 const createPowerUpTexture = (): DataTexture => {
   const size = 128
@@ -120,6 +205,9 @@ export class Environment {
   })
   private readonly rings: BonusRing[] = []
   private readonly powerUpPickups: PowerUpPickup[] = []
+  private readonly routeBonusLabels = new Map<RouteBonusId, Sprite>()
+  private readonly routeBonusLabelMaterials = new Map<RouteBonusId, SpriteMaterial>()
+  private readonly routeBonusLabelTextures = new Map<RouteBonusId, DataTexture>()
   private nextRingDistance: number = GAME_CONFIG.environment.ringFirstDistance
   private nextRingIndex = 0
   private nextPowerUpSequence = 0
@@ -130,6 +218,22 @@ export class Environment {
     this.root.name = 'flight-environment'
     scene.add(this.root)
     this.scenery = new CanyonScenery(scene, this.root, path)
+    for (const bonusId of Object.keys(GAME_CONFIG.routeBonuses) as RouteBonusId[]) {
+      const definition = getRouteBonusDefinition(bonusId)
+      if (!definition) continue
+      const texture = createRouteBonusLabelTexture(definition)
+      this.routeBonusLabelTextures.set(bonusId, texture)
+      const material = new SpriteMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+      const sprite = new Sprite(material)
+      sprite.name = `route-bonus-label-${bonusId}`
+      sprite.userData.routeBonusId = bonusId
+      sprite.visible = false
+      sprite.renderOrder = 2
+      sprite.scale.set(30, 5.625, 1)
+      this.routeBonusLabels.set(bonusId, sprite)
+      this.routeBonusLabelMaterials.set(bonusId, material)
+      this.root.add(sprite)
+    }
     for (let index = 0; index < GAME_CONFIG.environment.ringAheadCount; index += 1) {
       const mesh = new Mesh(this.ringGeometry, this.ringMaterial)
       mesh.name = 'collectible-ring'
@@ -143,6 +247,7 @@ export class Environment {
     this.path = path
     this.scenery.setPath(path)
     this.hasPreviousPosition = false
+    this.routeBonusLabels.forEach((label) => { label.visible = false })
   }
 
   spawnPowerUp(position: Vector3, distance: number, powerUpId: PowerUpId = 'ring-refactor'): void {
@@ -197,6 +302,7 @@ export class Environment {
     collectedPowerUps: { powerUpId: string; position: Vector3 }[]
   } {
     this.scenery.update(progress, playerPosition, elapsedTime)
+    this.updateRouteBonusLabels(progress)
     const canyon = this.path instanceof BranchingFlightPath ? this.path : null
     const { ringSpacing } = GAME_CONFIG.environment
     this.path.sample(progress, this.playerFrame)
@@ -324,6 +430,7 @@ export class Environment {
     this.nextRingIndex = 0
     this.nextPowerUpSequence = 0
     this.hasPreviousPosition = false
+    this.routeBonusLabels.forEach((label) => { label.visible = false })
     for (const pickup of this.powerUpPickups) {
       pickup.active = false
       pickup.mesh.visible = false
@@ -342,11 +449,35 @@ export class Environment {
     this.powerUpGeometry.dispose()
     this.breakpointGeometry.dispose()
     this.powerUpTexture.dispose()
+    this.routeBonusLabelMaterials.forEach((material) => material.dispose())
+    this.routeBonusLabelTextures.forEach((texture) => texture.dispose())
     this.powerUpMaterial.dispose()
     this.breakpointMaterial.dispose()
     this.ringMaterial.dispose()
     this.onCourseMaterial.dispose()
     this.passedMaterial.dispose()
+  }
+
+  private updateRouteBonusLabels(progress: number): void {
+    this.routeBonusLabels.forEach((label) => { label.visible = false })
+    if (!(this.path instanceof BranchingFlightPath)) return
+
+    const fork = this.path.getUpcomingFork(progress, GAME_CONFIG.environment.routeBonusLabelAheadDistance)
+    if (!fork) return
+
+    const labelDistance = fork.start + GAME_CONFIG.environment.routeBonusLabelEntranceOffset
+    this.path.sampleCenterline(labelDistance, this.frame)
+    const spread = forkSpread(fork, labelDistance)
+    for (const [position, direction] of Object.entries(ROUTE_BONUS_POSITIONS) as [RoutePosition, number][]) {
+      const bonusId = fork.bonuses[position]
+      const label = this.routeBonusLabels.get(bonusId)
+      if (!label) continue
+      label.position.copy(this.frame.position)
+        .addScaledVector(this.frame.right, direction * spread)
+        .addScaledVector(this.frame.up, GAME_CONFIG.environment.routeBonusLabelHeight)
+      label.userData.routeId = `fork-${fork.start}`
+      label.visible = true
+    }
   }
 
   private placeRing(ring: BonusRing): void {

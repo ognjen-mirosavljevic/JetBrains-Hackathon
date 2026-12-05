@@ -2,11 +2,38 @@ import './style.css'
 import { GAME_CONFIG } from './config/GameConfig.ts'
 import { Game } from './core/Game.ts'
 import { formatElapsedTime, LeaderboardStore, normalizeNickname } from './gameplay/LeaderboardStore.ts'
-import type { PowerUpDefinition } from './gameplay/PowerUpInventory.ts'
+import type { RouteBonusDefinition } from './gameplay/RouteBonus.ts'
+import {
+  BREAKPOINT_POWER_UP,
+  POWER_UPS,
+  type PowerUpDefinition,
+} from './gameplay/PowerUpInventory.ts'
 
 const app = document.querySelector<HTMLDivElement>('#app')
 
 if (!app) throw new Error('Missing #app element')
+
+const homePowerUps = [...POWER_UPS, BREAKPOINT_POWER_UP]
+const homePowerUpCards = homePowerUps.map((powerUp) => `
+  <article class="power-up-card">
+    <span class="power-up-card__icon"><img src="${powerUp.icon}" alt="" loading="eager"></span>
+    <div class="power-up-card__copy">
+      <h4>${powerUp.name}</h4>
+      <p>${powerUp.description}</p>
+      <span class="power-up-card__duration">${powerUp.autoActivateOnPickup ? 'Auto-activates' : powerUp.durationSeconds > 0 ? `${powerUp.durationSeconds}s effect` : 'Instant effect'}</span>
+    </div>
+  </article>
+`).join('')
+
+const homeScoringCards = [
+  { label: 'Ring collected', points: GAME_CONFIG.scoring.ringBonusPoints },
+  ...Object.entries(GAME_CONFIG.combat.difficulty).map(([difficulty, settings]) => ({
+    label: `${difficulty[0]!.toUpperCase()}${difficulty.slice(1)} enemy destroyed`,
+    points: settings.enemyPoints,
+  })),
+].map(({ label, points }) => `
+  <article class="scoring-card"><span>${label}</span><strong>+${points.toLocaleString()} <small>points</small></strong></article>
+`).join('')
 
 app.innerHTML = `
   <main class="game-shell" data-screen="menu" aria-label="Canyon Run">
@@ -41,6 +68,15 @@ app.innerHTML = `
       <span class="ring-pass-indicator" data-ring-pass-indicator role="status"></span>
       <span class="ring-aim-indicator" data-ring-aim-indicator role="status">Checking next ring</span>
     </aside>
+    <aside class="route-bonus-hud" data-route-bonus hidden aria-live="polite" aria-label="Active route bonus">
+      <img data-route-bonus-icon alt="">
+      <div class="route-bonus-hud__copy">
+        <span>Active route bonus</span>
+        <strong data-route-bonus-name></strong>
+        <small data-route-bonus-effect></small>
+      </div>
+      <span class="route-bonus-hud__feedback" data-route-bonus-feedback role="status"></span>
+    </aside>
     <aside class="power-up-slot" data-power-up-slot aria-label="Power-up inventory empty" aria-live="polite">
       <span class="power-up-slot__icon" aria-hidden="true"><img data-power-up-icon src="/icons/intellij-idea.svg" alt=""><span class="power-up-slot__empty">-</span></span>
       <div class="power-up-slot__content">
@@ -62,25 +98,81 @@ app.innerHTML = `
       <span class="controls-hint__combat">Mouse aim · hold click to fire</span>
       <span class="controls-hint__bonus">+${GAME_CONFIG.scoring.ringBonusPoints} per ring</span>
     </div>
-    <section class="screen-overlay" data-main-menu role="dialog" aria-modal="true" aria-labelledby="menu-title">
+    <section class="screen-overlay home-menu-overlay" data-main-menu role="dialog" aria-modal="true" aria-labelledby="menu-title">
       <div class="screen-card home-card">
-        <span class="screen-eyebrow">A canyon flight challenge</span>
-        <h2 id="menu-title">Canyon <span>Run</span></h2>
-        <p>Fly the canyon, pass through rings, and climb the leaderboard.</p>
-        <button class="primary-action" type="button" data-singleplayer>Singleplayer</button>
-        <section class="leaderboard" aria-labelledby="leaderboard-title">
-          <div class="leaderboard__heading">
-            <div><span class="screen-eyebrow">Hall of flight</span><h3 id="leaderboard-title">Top 10</h3></div>
-            <span class="leaderboard__local">Local</span>
+        <header class="home-header">
+          <div class="home-brand" aria-label="JetBrains presents Canyon Run">
+            <span class="home-brand__lockup">
+              <img class="home-brand__logo" src="/icons/jetbrains-logo.svg" alt="JetBrains" loading="eager">
+              <span>presents</span>
+            </span>
+            <span class="home-brand__divider" aria-hidden="true"></span>
+            <span class="home-brand__game">CANYON RUN</span>
           </div>
-          <p class="leaderboard__status" data-leaderboard-status role="status">Loading saved results…</p>
-          <div class="leaderboard__table-wrap">
-            <table>
-              <thead><tr><th scope="col">#</th><th scope="col">Pilot</th><th scope="col">Time</th><th scope="col">Score</th></tr></thead>
-              <tbody data-leaderboard-body></tbody>
-            </table>
-          </div>
+          <span class="home-header__edition"><i aria-hidden="true"></i> FLIGHT SIMULATOR · 01</span>
+        </header>
+        <div class="home-main">
+          <section class="home-hero" aria-labelledby="menu-title">
+            <span class="screen-eyebrow">A canyon flight challenge</span>
+            <h2 id="menu-title">Navigate like<br><span>JetBrains.</span></h2>
+            <p class="home-hero__copy">Thread the canyon, break through the rings, and earn your place among the best pilots.</p>
+            <p class="home-ready">Ready for takeoff?</p>
+          </section>
+          <section class="leaderboard" aria-labelledby="leaderboard-title">
+            <div class="leaderboard__tools">
+              <span class="leaderboard__local"><i aria-hidden="true"></i> Local top 10</span>
+              <button class="instructions-trigger" type="button" data-open-instructions aria-haspopup="dialog">
+                <span aria-hidden="true">?</span> Instructions
+              </button>
+            </div>
+            <div class="leaderboard__heading">
+              <div><span class="screen-eyebrow">Hall of flight</span><h3 id="leaderboard-title">Leaderboard</h3></div>
+            </div>
+            <p class="leaderboard__status" data-leaderboard-status role="status">Loading saved results…</p>
+            <div class="leaderboard__table-wrap">
+              <table>
+                <thead><tr><th scope="col">#</th><th scope="col">Pilot</th><th scope="col">Time</th><th scope="col">Score</th></tr></thead>
+                <tbody data-leaderboard-body></tbody>
+              </table>
+            </div>
+            <footer class="home-action">
+              <button class="primary-action home-launch" type="button" data-open-mode>
+                <span>Choose game mode</span><span class="home-launch__arrow" aria-hidden="true">↗</span>
+              </button>
+            </footer>
+          </section>
+        </div>
+      </div>
+    </section>
+    <section class="screen-overlay info-overlay" data-instructions-screen hidden role="dialog" aria-modal="true" aria-labelledby="instructions-title">
+      <div class="screen-card info-card">
+        <header class="info-card__header">
+          <div><span class="screen-eyebrow">Flight briefing</span><h2 id="instructions-title">Instructions</h2></div>
+          <button class="icon-button" type="button" data-close-instructions aria-label="Close instructions">×</button>
+        </header>
+        <section class="instructions-scoring" aria-labelledby="scoring-title">
+          <div class="info-section-heading"><div><span class="screen-eyebrow">Build your score</span><h3 id="scoring-title">Scoring</h3></div><p>Higher scores rank first; ties go to the faster run.</p></div>
+          <div class="scoring-grid">${homeScoringCards}</div>
         </section>
+        <section class="instructions-powerups" aria-labelledby="instructions-powerups-title">
+          <div class="info-section-heading"><div><span class="screen-eyebrow">Flight tools</span><h3 id="instructions-powerups-title">Power-ups</h3></div><p>Press Space to activate a pickup; Breakpoint activates when collected.</p></div>
+          <div class="power-up-grid">${homePowerUpCards}</div>
+        </section>
+        <footer class="info-card__footer"><span>WASD to steer · mouse to aim and fire</span><button class="secondary-action" type="button" data-close-instructions>Back to menu</button></footer>
+      </div>
+    </section>
+    <section class="screen-overlay info-overlay" data-mode-screen hidden role="dialog" aria-modal="true" aria-labelledby="mode-title">
+      <div class="screen-card mode-picker-card">
+        <header class="info-card__header">
+          <div><span class="screen-eyebrow">Select your flight</span><h2 id="mode-title">Choose game mode</h2></div>
+          <button class="icon-button" type="button" data-close-mode aria-label="Back to main menu">×</button>
+        </header>
+        <button class="mode-option" type="button" data-singleplayer>
+          <span class="mode-option__glyph" aria-hidden="true">01</span>
+          <span><small>ONE PILOT · ONE CANYON</small><strong>Singleplayer</strong><em>Fly, collect rings, and compete for a place on the leaderboard.</em></span>
+          <span class="mode-option__arrow" aria-hidden="true">↗</span>
+        </button>
+        <button class="secondary-action mode-back" type="button" data-close-mode>Back to main menu</button>
       </div>
     </section>
     <section class="screen-overlay" data-nickname-screen hidden role="dialog" aria-modal="true" aria-labelledby="nickname-title">
@@ -153,6 +245,16 @@ const fuelBar = app.querySelector<HTMLElement>('[data-fuel-bar]')
 if (!fuelBar) throw new Error('Missing fuel bar')
 const fuelTrack = fuelBar.parentElement
 if (!fuelTrack) throw new Error('Missing fuel track')
+const routeBonusHud = app.querySelector<HTMLElement>('[data-route-bonus]')
+if (!routeBonusHud) throw new Error('Missing route bonus HUD')
+const routeBonusIcon = app.querySelector<HTMLImageElement>('[data-route-bonus-icon]')
+if (!routeBonusIcon) throw new Error('Missing route bonus icon')
+const routeBonusName = app.querySelector<HTMLElement>('[data-route-bonus-name]')
+if (!routeBonusName) throw new Error('Missing route bonus name')
+const routeBonusEffect = app.querySelector<HTMLElement>('[data-route-bonus-effect]')
+if (!routeBonusEffect) throw new Error('Missing route bonus effect')
+const routeBonusFeedback = app.querySelector<HTMLElement>('[data-route-bonus-feedback]')
+if (!routeBonusFeedback) throw new Error('Missing route bonus feedback')
 const powerUpSlot = app.querySelector<HTMLElement>('[data-power-up-slot]')
 if (!powerUpSlot) throw new Error('Missing power-up inventory')
 const powerUpIcon = app.querySelector<HTMLImageElement>('[data-power-up-icon]')
@@ -177,6 +279,18 @@ const gameShell = app.querySelector<HTMLElement>('.game-shell')
 if (!gameShell) throw new Error('Missing game shell')
 const mainMenu = app.querySelector<HTMLElement>('[data-main-menu]')
 if (!mainMenu) throw new Error('Missing main menu')
+const instructionsScreen = app.querySelector<HTMLElement>('[data-instructions-screen]')
+if (!instructionsScreen) throw new Error('Missing instructions screen')
+const modeScreen = app.querySelector<HTMLElement>('[data-mode-screen]')
+if (!modeScreen) throw new Error('Missing mode selection screen')
+const openInstructionsButton = app.querySelector<HTMLButtonElement>('[data-open-instructions]')
+if (!openInstructionsButton) throw new Error('Missing instructions button')
+const closeInstructionsButtons = app.querySelectorAll<HTMLButtonElement>('[data-close-instructions]')
+const openModeButton = app.querySelector<HTMLButtonElement>('[data-open-mode]')
+if (!openModeButton) throw new Error('Missing game mode button')
+const closeModeButtons = app.querySelectorAll<HTMLButtonElement>('[data-close-mode]')
+const firstCloseInstructionsButton = closeInstructionsButtons[0]
+if (!firstCloseInstructionsButton) throw new Error('Missing close instructions button')
 const nicknameScreen = app.querySelector<HTMLElement>('[data-nickname-screen]')
 if (!nicknameScreen) throw new Error('Missing nickname screen')
 const resultsScreen = app.querySelector<HTMLElement>('[data-results-screen]')
@@ -208,6 +322,7 @@ if (!leaderboardStatus) throw new Error('Missing leaderboard status')
 const leaderboardStore = new LeaderboardStore()
 let pendingResult: { score: number; elapsedTime: number } | null = null
 let powerUpHintTimeout: number | undefined
+let routeBonusFeedbackTimeout: number | undefined
 
 const updatePowerUpInventory = (powerUp: PowerUpDefinition | null, justPickedUp: boolean): void => {
   const inventoryPowerUp = powerUp?.autoActivateOnPickup ? null : powerUp
@@ -258,11 +373,63 @@ const updateActivePowerUpTimers = (timers: { name: string; remainingSeconds: num
     .join('  ·  ')
 }
 
+const updateRouteBonus = (bonus: RouteBonusDefinition | null): void => {
+  routeBonusHud.hidden = bonus === null
+  routeBonusFeedback.textContent = ''
+  routeBonusFeedback.classList.remove('is-active')
+  if (routeBonusFeedbackTimeout !== undefined) window.clearTimeout(routeBonusFeedbackTimeout)
+  routeBonusFeedbackTimeout = undefined
+  if (!bonus) return
+
+  routeBonusHud.style.setProperty('--route-bonus-color', `#${bonus.color.toString(16).padStart(6, '0')}`)
+  routeBonusIcon.src = bonus.icon
+  routeBonusIcon.alt = `${bonus.name} icon`
+  routeBonusName.textContent = bonus.name
+  routeBonusEffect.textContent = bonus.effect
+}
+
+const flashRouteBonusFeedback = (message: string): void => {
+  routeBonusFeedback.textContent = message
+  routeBonusFeedback.classList.remove('is-active')
+  void routeBonusFeedback.offsetWidth
+  routeBonusFeedback.classList.add('is-active')
+  if (routeBonusFeedbackTimeout !== undefined) window.clearTimeout(routeBonusFeedbackTimeout)
+  routeBonusFeedbackTimeout = window.setTimeout(() => {
+    routeBonusFeedback.textContent = ''
+    routeBonusFeedback.classList.remove('is-active')
+    routeBonusFeedbackTimeout = undefined
+  }, 1400)
+}
+
 const showScreen = (screen: 'menu' | 'playing' | 'nickname' | 'results'): void => {
   gameShell.dataset.screen = screen
   mainMenu.hidden = screen !== 'menu'
+  instructionsScreen.hidden = true
+  modeScreen.hidden = true
   nicknameScreen.hidden = screen !== 'nickname'
   resultsScreen.hidden = screen !== 'results'
+}
+
+const showInstructions = (): void => {
+  mainMenu.hidden = true
+  instructionsScreen.hidden = false
+  modeScreen.hidden = true
+  firstCloseInstructionsButton.focus()
+}
+
+const showModePicker = (): void => {
+  mainMenu.hidden = true
+  instructionsScreen.hidden = true
+  modeScreen.hidden = false
+  singleplayerButton.focus()
+}
+
+const returnToMainMenu = (): void => {
+  showScreen('menu')
+}
+
+const handleMenuEscape = (event: KeyboardEvent): void => {
+  if (event.key === 'Escape' && (!instructionsScreen.hidden || !modeScreen.hidden)) returnToMainMenu()
 }
 
 const refreshLeaderboard = async (): Promise<void> => {
@@ -298,7 +465,7 @@ const refreshLeaderboard = async (): Promise<void> => {
 
 let previousRingsPassed = 0
 let indicatorTimeout: number | undefined
-const game = new Game(viewport, (count) => {
+const game = new Game(viewport, (count, scoreAdded) => {
   ringsPassed.textContent = String(count)
   const bonus = count - previousRingsPassed
   previousRingsPassed = count
@@ -307,7 +474,7 @@ const game = new Game(viewport, (count) => {
   ringPassIndicator.textContent = ''
   if (bonus <= 0) return
 
-  ringPassIndicator.textContent = `+${bonus * GAME_CONFIG.scoring.ringBonusPoints}`
+  ringPassIndicator.textContent = `+${scoreAdded.toLocaleString()}`
   void ringPassIndicator.offsetWidth
   ringPassIndicator.classList.add('is-active')
   indicatorTimeout = window.setTimeout(() => {
@@ -349,7 +516,7 @@ const game = new Game(viewport, (count) => {
   speedDisplay.textContent = `≈ ${Math.round(speed * 3.6)} km/h`
   const percentPerSecond = (fuelDrainPerSecond / GAME_CONFIG.fuel.max) * 100
   fuelDrainDisplay.textContent = `${percentPerSecond.toFixed(1)}%/s`
-}, updatePowerUpInventory, updateActivePowerUpTimers)
+}, updatePowerUpInventory, updateActivePowerUpTimers, updateRouteBonus, flashRouteBonusFeedback)
 const startSingleplayer = (): void => {
   previousRingsPassed = 0
   game.startSingleplayer()
@@ -389,16 +556,26 @@ const flyAgain = (): void => {
   void refreshLeaderboard()
 }
 
+openInstructionsButton.addEventListener('click', showInstructions)
+closeInstructionsButtons.forEach((button) => button.addEventListener('click', returnToMainMenu))
+openModeButton.addEventListener('click', showModePicker)
+closeModeButtons.forEach((button) => button.addEventListener('click', returnToMainMenu))
 singleplayerButton.addEventListener('click', startSingleplayer)
 nicknameForm.addEventListener('submit', submitResult)
 flyAgainButton.addEventListener('click', flyAgain)
+document.addEventListener('keydown', handleMenuEscape)
 game.start()
 void refreshLeaderboard()
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
   if (indicatorTimeout !== undefined) window.clearTimeout(indicatorTimeout)
+  openInstructionsButton.removeEventListener('click', showInstructions)
+  closeInstructionsButtons.forEach((button) => button.removeEventListener('click', returnToMainMenu))
+  openModeButton.removeEventListener('click', showModePicker)
+  closeModeButtons.forEach((button) => button.removeEventListener('click', returnToMainMenu))
   singleplayerButton.removeEventListener('click', startSingleplayer)
   nicknameForm.removeEventListener('submit', submitResult)
   flyAgainButton.removeEventListener('click', flyAgain)
+  document.removeEventListener('keydown', handleMenuEscape)
   game.dispose()
 })

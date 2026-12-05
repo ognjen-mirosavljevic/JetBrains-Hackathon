@@ -51,15 +51,19 @@ test('projectile expires after its configured lifetime', (context) => {
 test('enemies fire, damage the player, and emit their position when destroyed', (testContext) => {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const createdElements = []
   const createElement = () => {
     const classes = new Set()
-    return {
+    const element = {
       className: '',
       style: {},
       innerHTML: '',
+      textContent: '',
+      hidden: false,
       classList: {
         add: (...names) => names.forEach((name) => classes.add(name)),
         remove: (...names) => names.forEach((name) => classes.delete(name)),
+        contains: (name) => classes.has(name),
         toggle: (name, force) => {
           const enabled = force ?? !classes.has(name)
           if (enabled) classes.add(name)
@@ -70,6 +74,8 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
       setAttribute() {},
       remove() {},
     }
+    createdElements.push(element)
+    return element
   }
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement } })
   Object.defineProperty(globalThis, 'window', {
@@ -116,14 +122,48 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
   combat.update(0.016)
   assert.equal(scene.children.filter((object) => object.name.startsWith('enemy-')).length, 4,
     'the opening spawn should create a wave of four enemies')
+  assert.equal(combat.enemies[0].health, 1, 'the current easy difficulty gives enemies one hit point')
+  for (const appearance of [
+    { elapsedTime: 9.9, health: 1, color: 0x4caf50, roll: 0 },
+    { elapsedTime: 10, health: 2, color: 0xffc107, roll: 0.1 },
+    { elapsedTime: 10, health: 1, color: 0x4caf50, roll: 0.9 },
+    { elapsedTime: 19.9, health: 2, color: 0xffc107, roll: 0.1 },
+    { elapsedTime: 20, health: 3, color: 0xf44336, roll: 0.1 },
+    { elapsedTime: 20, health: 2, color: 0xffc107, roll: 0.3 },
+    { elapsedTime: 20, health: 1, color: 0x4caf50, roll: 0.9 },
+  ]) {
+    state.elapsedTime = appearance.elapsedTime
+    const originalRandom = Math.random
+    Math.random = () => appearance.roll
+    try {
+      combat.spawnEnemy()
+    } finally {
+      Math.random = originalRandom
+    }
+    const enemy = combat.enemies.at(-1)
+    assert.equal(enemy.maxHealth, appearance.health, `enemy spawned at ${appearance.elapsedTime}s should have ${appearance.health} HP`)
+    assert.equal(enemy.object.children[0].material.color.getHex(), appearance.color,
+      `${appearance.health} HP enemies should use their configured health color`)
+    combat.enemies.pop()
+    enemy.dispose()
+  }
+  state.elapsedTime = 1.1
   const playerProgress = GAME_CONFIG.combat.enemySpawnDistance - GAME_CONFIG.combat.enemyAttackRange + 5
   context.flightProgress = playerProgress
   context.playerWorldPosition.set(0, 2.75, -playerProgress)
   state.elapsedTime = 1.2
   combat.update(0.016)
 
+  assert.equal(scene.getObjectByName('enemy-projectile'), undefined,
+    'enemies should give the player time to react before their first shot')
+  const firstAttackDelayFrames = Math.ceil(GAME_CONFIG.combat.enemyFirstAttackDelay / 0.05) + 1
+  for (let frame = 0; frame < firstAttackDelayFrames; frame += 1) {
+    state.elapsedTime += 0.05
+    combat.update(0.05)
+  }
+
   const enemyProjectile = scene.getObjectByName('enemy-projectile')
-  assert.ok(enemyProjectile, 'enemy should fire as soon as the player is in attack range')
+  assert.ok(enemyProjectile, 'enemy should fire after the initial attack delay')
   assert.ok(enemyProjectile.scale.z > enemyProjectile.scale.x, 'enemy shot should be visible as a tracer')
 
   for (let frame = 0; frame < 30; frame += 1) {
@@ -209,6 +249,13 @@ test('enemies fire, damage the player, and emit their position when destroyed', 
 
   for (let frame = 0; frame < 10; frame += 1) combat.update(0.05)
   assert.equal(destroyedEvents.length, 2, 'Auto Aim projectile should damage and destroy the target after reaching it')
+
+  combat.spawnEnemy()
+  const hitTargetIndex = combat.enemies.length - 1
+  assert.equal(combat.enemies[hitTargetIndex].maxHealth, 1)
+  combat.hitEnemy(hitTargetIndex)
+  const crosshair = createdElements.find((element) => element.className === 'aim-crosshair')
+  assert.ok(crosshair.classList.contains('is-hit'), 'a confirmed hit should activate the visible hit marker')
 })
 
 test('Game ignores player damage while the autopilot shield remains active', () => {

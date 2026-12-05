@@ -1,5 +1,6 @@
 import { MathUtils, Vector3 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
+import { shuffleRouteBonuses, type RouteBonusAssignment, type RouteBonusId, type RoutePosition, type RouteSelection } from '../shared/RouteBonus.ts'
 
 export interface FlightPathFrame {
   readonly position: Vector3
@@ -59,12 +60,13 @@ export class TransitionFlightPath implements FlightPath {
   }
 }
 
-type Branch = -1 | 0 | 1
+export type Branch = -1 | 0 | 1
 
-interface FlightFork {
+export interface FlightFork {
   readonly start: number
   readonly end: number
   readonly separation: number
+  readonly bonuses: RouteBonusAssignment
   branch: Branch | null
 }
 
@@ -80,19 +82,33 @@ export function dividerHalfWidth(spread: number): number {
 export class BranchingFlightPath implements FlightPath {
   readonly id = 'canyon-branching-route'
   private readonly forks: FlightFork[] = []
-  private nextForkStart = 98 + Math.random() * 38
+  private readonly random: () => number
+  private nextForkStart: number
+  private pendingRouteSelection: RouteSelection | undefined
+
+  constructor(random: () => number = Math.random) {
+    this.random = random
+    this.nextForkStart = 98 + random() * 38
+  }
 
   reset(): void {
     this.forks.length = 0
-    this.nextForkStart = 98 + Math.random() * 38
+    this.nextForkStart = 98 + this.random() * 38
+    this.pendingRouteSelection = undefined
   }
 
   forkAt(distance: number): FlightFork | undefined {
     while (this.nextForkStart <= distance) {
       const start = this.nextForkStart
-      const end = start + 315 + Math.random() * 48
-      this.forks.push({ start, end, separation: 58 + Math.random() * 6, branch: null })
-      this.nextForkStart = end + 130 + Math.random() * 165
+      const end = start + 315 + this.random() * 48
+      this.forks.push({
+        start,
+        end,
+        separation: 58 + this.random() * 6,
+        bonuses: shuffleRouteBonuses(this.random),
+        branch: null,
+      })
+      this.nextForkStart = end + 130 + this.random() * 165
     }
 
     const fork = this.forks.findLast((candidate) => candidate.start <= distance)
@@ -101,6 +117,19 @@ export class BranchingFlightPath implements FlightPath {
 
   isRouteSelectionPending(distance: number): boolean {
     return this.forkAt(distance)?.branch === null
+  }
+
+  getUpcomingFork(distance: number, lookAhead: number): Readonly<FlightFork> | undefined {
+    this.forkAt(distance + lookAhead)
+    return this.forks.find((candidate) => candidate.branch === null
+      && candidate.end >= distance
+      && candidate.start <= distance + lookAhead)
+  }
+
+  consumeRouteSelection(): RouteSelection | undefined {
+    const selection = this.pendingRouteSelection
+    this.pendingRouteSelection = undefined
+    return selection
   }
 
   steer(distance: number, offset: number): number {
@@ -113,6 +142,9 @@ export class BranchingFlightPath implements FlightPath {
     if (fork.branch === null) {
       const edge = spread / 2
       fork.branch = lateral < -edge ? -1 : lateral > edge ? 1 : 0
+      const position: RoutePosition = fork.branch < 0 ? 'left' : fork.branch > 0 ? 'right' : 'middle'
+      const bonusId: RouteBonusId = fork.bonuses[position]
+      this.pendingRouteSelection = { routeId: `fork-${fork.start}`, position, bonusId }
       // Rebase the steering offset so the plane keeps its position when the route changes.
       lateral -= fork.branch * spread
     }

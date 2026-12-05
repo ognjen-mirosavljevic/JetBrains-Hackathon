@@ -6,14 +6,17 @@ export class Enemy {
   readonly object = new Group()
   readonly id: string
   readonly distance: number
+  readonly maxHealth: number
   health: number
   attackCooldown = 0
   private readonly material: MeshStandardMaterial
+  private readonly healthColor: number
   private readonly frame = createFlightPathFrame()
   private readonly phase: number
   private readonly horizontalOffset: number
   private readonly verticalOffset: number
   private hitFlash = 0
+  private hasEnteredAttackRange = false
 
   constructor(
     id: string,
@@ -27,10 +30,14 @@ export class Enemy {
   ) {
     this.id = id
     this.distance = distance
+    this.maxHealth = health
     this.health = health
+    this.healthColor = GAME_CONFIG.combat.enemyHealthColors[health as keyof typeof GAME_CONFIG.combat.enemyHealthColors]
     this.horizontalOffset = horizontalOffset
     this.verticalOffset = verticalOffset
     this.material = material.clone()
+    this.material.color.setHex(this.healthColor)
+    this.material.emissive.setHex(this.healthColor)
     this.phase = Math.random() * Math.PI * 2
     this.object.name = `enemy-${id}`
 
@@ -43,17 +50,24 @@ export class Enemy {
     this.object.add(body, wings, tail)
   }
 
-  update(path: FlightPath, elapsedTime: number, deltaTime: number, playerPosition: Vector3): void {
+  update(path: FlightPath, elapsedTime: number, deltaTime: number, playerPosition: Vector3, inAttackRange = false): void {
     path.sample(this.distance, this.frame)
     const weave = Math.sin(elapsedTime * 1.9 + this.phase)
     this.object.position.copy(this.frame.position)
       .addScaledVector(this.frame.right, this.horizontalOffset + weave * 1.8)
       .addScaledVector(this.frame.up, GAME_CONFIG.flight.playerBaseHeight + this.verticalOffset + weave * 0.55)
     this.object.lookAt(playerPosition)
-    this.attackCooldown = Math.max(0, this.attackCooldown - deltaTime)
+    if (inAttackRange) {
+      if (!this.hasEnteredAttackRange) {
+        this.attackCooldown = GAME_CONFIG.combat.enemyFirstAttackDelay
+        this.hasEnteredAttackRange = true
+      } else {
+        this.attackCooldown = Math.max(0, this.attackCooldown - deltaTime)
+      }
+    }
     this.hitFlash = Math.max(0, this.hitFlash - deltaTime)
-    this.material.emissive.setHex(this.hitFlash > 0 ? 0xffc7a6 : 0x4c100e)
-    this.material.emissiveIntensity = this.hitFlash > 0 ? 2.4 : 0.75
+    this.material.emissive.setHex(this.hitFlash > 0 ? 0xffc7a6 : this.healthColor)
+    this.material.emissiveIntensity = this.hitFlash > 0 ? 2.4 : 0.45
   }
 
   receiveHit(): boolean {

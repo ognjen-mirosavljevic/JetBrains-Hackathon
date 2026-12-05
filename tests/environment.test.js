@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BoxGeometry, DataTexture, Scene, SphereGeometry, TorusGeometry, Vector3 } from 'three'
+import { BoxGeometry, DataTexture, Scene, SphereGeometry, Sprite, TorusGeometry, Vector3 } from 'three'
 import { GAME_CONFIG } from '../src/config/GameConfig.ts'
 import { Player } from '../src/player/Player.ts'
 import { Environment } from '../src/world/Environment.ts'
@@ -34,6 +34,28 @@ test('the first collectible ring is placed close to the start', () => {
 
     assert.ok(firstRingDistance > 0)
     assert.ok(firstRingDistance <= GAME_CONFIG.environment.ringSpacing / 2)
+  })
+})
+
+test('a pending intersection previews each route bonus label and hides them after selection', () => {
+  withEnvironment(({ path, scene, environment }) => {
+    const aircraftPosition = new Vector3(0, GAME_CONFIG.flight.playerBaseHeight, 0)
+    environment.update(0, aircraftPosition, 0)
+    const fork = path.getUpcomingFork(0, GAME_CONFIG.environment.routeBonusLabelAheadDistance)
+    assert.ok(fork)
+
+    const labels = []
+    scene.traverse((object) => {
+      if (object instanceof Sprite && object.name.startsWith('route-bonus-label-') && object.visible) labels.push(object)
+    })
+    assert.equal(labels.length, 3)
+    assert.deepEqual(labels.map((label) => label.userData.routeBonusId).sort(), ['code-completion', 'quick-fix', 'refactor'])
+    assert.ok(labels.every((label) => label.userData.routeId === `fork-${fork.start}`))
+
+    const selectionDistance = fork.start + 40
+    path.steer(selectionDistance, 0)
+    environment.update(selectionDistance, new Vector3(0, GAME_CONFIG.flight.playerBaseHeight, -selectionDistance), 1)
+    assert.equal(labels.filter((label) => label.visible).length, 0)
   })
 })
 

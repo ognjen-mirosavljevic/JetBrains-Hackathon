@@ -43,6 +43,9 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .aim-crosshair i { position: absolute; inset: 15px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff; }
 .aim-crosshair.is-hit span { border-color: #9bffb5; box-shadow: 0 0 14px #4cff83; }
 .aim-crosshair.is-hit span::before, .aim-crosshair.is-hit span::after { background: #9bffb5; }
+.aim-crosshair.is-locked span { border-color: #ff625b; box-shadow: 0 0 14px #ff433f; }
+.aim-crosshair.is-locked span::before, .aim-crosshair.is-locked span::after { background: #ff625b; }
+.aim-crosshair.is-locked i { background: #ff625b; box-shadow: 0 0 7px #ff433f; }
 
 .combat-damage-flash {
   position: absolute;

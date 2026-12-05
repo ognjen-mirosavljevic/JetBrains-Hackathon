@@ -201,3 +201,97 @@ test('Game ignores player damage while the autopilot shield remains active', () 
   game.damagePlayer(20, 'enemy-projectile')
   assert.equal(game.state.health, 80)
 })
+
+test('aim locks onto an aligned enemy and fires through a point beyond it', (testContext) => {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const originalRandom = Math.random
+  const createdElements = []
+  const createElement = () => {
+    const classes = new Set()
+    const element = {
+      className: '',
+      style: {},
+      innerHTML: '',
+      classList: {
+        add: (...names) => names.forEach((name) => classes.add(name)),
+        remove: (...names) => names.forEach((name) => classes.delete(name)),
+        toggle: (name, force) => {
+          const enabled = force ?? !classes.has(name)
+          if (enabled) classes.add(name)
+          else classes.delete(name)
+          return enabled
+        },
+        contains: (name) => classes.has(name),
+      },
+      setAttribute() {},
+      remove() {},
+    }
+    createdElements.push(element)
+    return element
+  }
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement } })
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { addEventListener() {}, removeEventListener() {} },
+  })
+
+  const listeners = new Map()
+  const canvas = {
+    parentElement: { append() {} },
+    addEventListener: (name, listener) => listeners.set(name, listener),
+    removeEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+  }
+  const scene = new Scene()
+  const camera = new PerspectiveCamera(65, 800 / 600, 0.1, 900)
+  camera.position.set(0, 5, 18)
+  camera.lookAt(0, 3.75, -105)
+  camera.updateMatrixWorld()
+  const state = { score: 0, health: 100, lifecycle: 'playing', difficulty: 'easy', elapsedTime: 0 }
+  const context = {
+    scene,
+    camera,
+    playerWorldPosition: new Vector3(0, 2.75, 0),
+    playerForwardDirection: new Vector3(0, 0, -1),
+    currentFlightPath: new StraightFlightPath(),
+    flightProgress: 0,
+    state,
+    events: { emit() {} },
+    awardScore() {},
+    damagePlayer() {},
+    consumeFuel() {},
+    restoreFuel() {},
+  }
+  const combat = new CombatSystem(canvas)
+  combat.initialize(context)
+  testContext.after(() => {
+    combat.dispose()
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument)
+    else delete globalThis.document
+    if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
+    else delete globalThis.window
+    Math.random = originalRandom
+  })
+
+  Math.random = () => 0.5
+  combat.spawnEnemy()
+  Math.random = originalRandom
+  const enemy = combat.enemies[0]
+  enemy.update(context.currentFlightPath, state.elapsedTime, 0, context.playerWorldPosition)
+  const aimPosition = enemy.object.position.clone().project(camera)
+  listeners.get('pointermove')({
+    clientX: (aimPosition.x + 1) * 400,
+    clientY: (1 - aimPosition.y) * 300,
+  })
+
+  combat.update(0)
+  assert.equal(createdElements[0].classList.contains('is-locked'), true)
+  listeners.get('pointerdown')({ button: 0, preventDefault() {} })
+
+  const projectile = scene.getObjectByName('player-projectile')
+  assert.ok(projectile, 'player should fire a projectile')
+  const expectedDirection = enemy.object.position.clone().sub(new Vector3(0, 2.75, -1.55)).normalize()
+  const actualDirection = new Vector3(0, 0, 1).applyQuaternion(projectile.quaternion).normalize()
+  assert.ok(actualDirection.dot(expectedDirection) > 0.99999, 'shot should travel from the aircraft through the locked enemy')
+})

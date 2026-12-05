@@ -25,6 +25,8 @@ export class CombatSystem implements GameSystem {
   private readonly aimPoint = new Vector3()
   private readonly shotOrigin = new Vector3()
   private readonly shotDirection = new Vector3()
+  private readonly aimTargetDelta = new Vector3()
+  private readonly aimClosestPoint = new Vector3()
   private readonly enemyBodyGeometry = new ConeGeometry(0.62, 1.8, 8)
   private readonly enemyWingGeometry = new BoxGeometry(2.8, 0.13, 0.62)
   private readonly enemyMaterial = new MeshStandardMaterial({
@@ -40,6 +42,7 @@ export class CombatSystem implements GameSystem {
   private readonly enemies: Enemy[] = []
   private readonly projectiles: Projectile[] = []
   private context?: GameContext
+  private lockedEnemy?: Enemy
   private nextSpawnTime: number = GAME_CONFIG.combat.enemyFirstSpawnDelay
   private nextEnemyId = 1
   private fireCooldown = 0
@@ -77,14 +80,17 @@ export class CombatSystem implements GameSystem {
 
   update(deltaTime: number): void {
     const context = this.context
-    if (!context || context.state.lifecycle !== 'playing') return
+    if (!context || context.state.lifecycle !== 'playing') {
+      this.lockedEnemy = undefined
+      this.crosshair.classList.remove('is-locked')
+      return
+    }
 
     this.fireCooldown = Math.max(0, this.fireCooldown - deltaTime)
     this.hitFeedbackRemaining = Math.max(0, this.hitFeedbackRemaining - deltaTime)
     const autoAimActive = this.autoAimRemaining > 0
     if (autoAimActive) this.autoAimRemaining = Math.max(0, this.autoAimRemaining - deltaTime)
     this.crosshair.classList.toggle('is-hit', this.hitFeedbackRemaining > 0)
-    if (!autoAimActive && this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
 
     const elapsedTime = context.state.elapsedTime
     if (elapsedTime >= this.nextSpawnTime) {
@@ -108,7 +114,9 @@ export class CombatSystem implements GameSystem {
       }
     }
 
+    this.updateAimLock()
     if (autoAimActive && this.fireCooldown === 0) this.fireAutoAimShot()
+    else if (this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
     this.updateProjectiles(deltaTime)
   }
 
@@ -127,7 +135,9 @@ export class CombatSystem implements GameSystem {
     this.autoAimRemaining = 0
     this.hitFeedbackRemaining = 0
     this.isFiring = false
+    this.lockedEnemy = undefined
     this.crosshair.classList.remove('is-hit')
+    this.crosshair.classList.remove('is-locked')
     this.damageFlash.classList.remove('is-active')
     if (this.context) this.onStatusChange(this.context.state.score, this.context.state.health)
   }
@@ -174,10 +184,15 @@ export class CombatSystem implements GameSystem {
   private firePlayerProjectile(): void {
     const context = this.context
     if (!context || context.state.lifecycle !== 'playing') return
-    context.camera.updateMatrixWorld()
-    this.aimRaycaster.setFromCamera(this.aimCoordinates, context.camera)
-    this.aimPoint.copy(this.aimRaycaster.ray.origin).addScaledVector(this.aimRaycaster.ray.direction, 180)
+    this.updateAimLock()
     this.shotOrigin.copy(context.playerWorldPosition).addScaledVector(context.playerForwardDirection, 1.55)
+    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
+      this.shotDirection.subVectors(this.lockedEnemy.object.position, this.shotOrigin).normalize()
+      this.aimPoint.copy(this.lockedEnemy.object.position)
+        .addScaledVector(this.shotDirection, GAME_CONFIG.combat.aimPointBehindTargetDistance)
+    } else {
+      this.aimPoint.copy(this.aimRaycaster.ray.origin).addScaledVector(this.aimRaycaster.ray.direction, 180)
+    }
     this.shotDirection.subVectors(this.aimPoint, this.shotOrigin).normalize()
     this.projectiles.push(new Projectile(
       this.projectileGeometry,
@@ -222,6 +237,26 @@ export class CombatSystem implements GameSystem {
     this.projectiles.push(projectile)
     context.scene.add(projectile.mesh)
     this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
+  }
+
+  private updateAimLock(): void {
+    const context = this.context
+    if (!context) return
+    context.camera.updateMatrixWorld()
+    this.aimRaycaster.setFromCamera(this.aimCoordinates, context.camera)
+
+    let nearestDistance: number = GAME_CONFIG.combat.aimLockRange
+    this.lockedEnemy = undefined
+    for (const enemy of this.enemies) {
+      this.aimTargetDelta.subVectors(enemy.object.position, this.aimRaycaster.ray.origin)
+      const distance = this.aimTargetDelta.dot(this.aimRaycaster.ray.direction)
+      if (distance <= 0 || distance >= nearestDistance) continue
+      this.aimRaycaster.ray.at(distance, this.aimClosestPoint)
+      if (this.aimClosestPoint.distanceToSquared(enemy.object.position) > GAME_CONFIG.combat.aimLockRadius ** 2) continue
+      nearestDistance = distance
+      this.lockedEnemy = enemy
+    }
+    this.crosshair.classList.toggle('is-locked', this.lockedEnemy !== undefined)
   }
 
   private fireEnemyProjectile(enemy: Enemy, damage: number): void {

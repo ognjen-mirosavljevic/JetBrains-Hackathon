@@ -1,0 +1,15 @@
+import type { PerspectiveCamera, Scene, Vector3 } from 'three'
+import type { FlightPath } from '../world/FlightPath.ts'
+import type { GameEventBus } from './GameEvents.ts'
+import type { GameState } from './GameState.ts'
+
+export interface GameContext {
+  readonly scene: Scene
+  readonly camera: PerspectiveCamera
+  readonly playerWorldPosition: Vector3
+  readonly playerForwardDirection: Vector3
+  readonly currentFlightPath: FlightPath
+  readonly flightProgress: number
+  readonly state: Readonly<GameState>
+  readonly events: GameEventBus
+}

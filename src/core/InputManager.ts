@@ -1,0 +1,54 @@
+import { Vector2 } from 'three'
+
+const CONTROL_KEYS = new Set(['KeyW', 'KeyS', 'KeyA', 'KeyD'])
+
+export class InputManager {
+  readonly movement = new Vector2()
+  private readonly pressedKeys = new Set<string>()
+  private listening = false
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (!CONTROL_KEYS.has(event.code)) return
+    event.preventDefault()
+    this.pressedKeys.add(event.code)
+    this.refreshMovement()
+  }
+
+  private readonly handleKeyUp = (event: KeyboardEvent): void => {
+    if (!CONTROL_KEYS.has(event.code)) return
+    event.preventDefault()
+    this.pressedKeys.delete(event.code)
+    this.refreshMovement()
+  }
+
+  private readonly handleBlur = (): void => this.reset()
+
+  connect(): void {
+    if (this.listening) return
+    window.addEventListener('keydown', this.handleKeyDown, { passive: false })
+    window.addEventListener('keyup', this.handleKeyUp, { passive: false })
+    window.addEventListener('blur', this.handleBlur)
+    this.listening = true
+  }
+
+  reset(): void {
+    this.pressedKeys.clear()
+    this.movement.set(0, 0)
+  }
+
+  dispose(): void {
+    if (!this.listening) return
+    window.removeEventListener('keydown', this.handleKeyDown)
+    window.removeEventListener('keyup', this.handleKeyUp)
+    window.removeEventListener('blur', this.handleBlur)
+    this.reset()
+    this.listening = false
+  }
+
+  private refreshMovement(): void {
+    const horizontal = Number(this.pressedKeys.has('KeyD')) - Number(this.pressedKeys.has('KeyA'))
+    const vertical = Number(this.pressedKeys.has('KeyW')) - Number(this.pressedKeys.has('KeyS'))
+    this.movement.set(horizontal, vertical)
+    if (this.movement.lengthSq() > 1) this.movement.normalize()
+  }
+}

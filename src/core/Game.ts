@@ -284,6 +284,10 @@ export class Game {
         this.combat.startAutoAim(durationSeconds)
         activeDurationSeconds = durationSeconds
       },
+      quickFix: (amount) => {
+        this.restoreHealth(amount)
+        this.restoreFuel(amount)
+      },
     })
     if (!powerUp) return
 
@@ -347,6 +351,15 @@ export class Game {
     this.state.fuel = applyFuelChange(this.state.fuel, -amount)
     this.onFuelStatus(this.state.fuel)
     if (this.state.fuel === 0) this.endGame('fuel')
+  }
+
+  private restoreHealth(amount: number): number {
+    if (this.state.lifecycle !== 'playing' || amount <= 0) return 0
+    const previousHealth = this.state.health
+    this.state.health = Math.min(GAME_CONFIG.combat.playerMaxHealth, previousHealth + amount)
+    const restored = this.state.health - previousHealth
+    if (restored > 0) this.onCombatStatus(this.state.score, this.state.health)
+    return restored
   }
 
   private restoreFuel(amount: number): number {

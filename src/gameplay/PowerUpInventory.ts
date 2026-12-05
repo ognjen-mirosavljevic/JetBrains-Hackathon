@@ -1,11 +1,12 @@
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 
-export type PowerUpId = 'ring-refactor' | 'autopilot' | 'auto-aim'
+export type PowerUpId = 'ring-refactor' | 'autopilot' | 'auto-aim' | 'quick-fix'
 
 export interface PowerUpActivationContext {
   straightenNextRings(count: number): void
   startAutopilot(steeringDurationSeconds: number, immunityDurationSeconds: number): void
   startAutoAim(durationSeconds: number): void
+  quickFix(amount: number): void
 }
 
 export interface PowerUpDefinition {
@@ -51,7 +52,17 @@ export const AUTO_AIM_POWER_UP: PowerUpDefinition = {
   activate: (context) => context.startAutoAim(GAME_CONFIG.powerUps.autoAimDurationSeconds),
 }
 
-export const POWER_UPS: readonly PowerUpDefinition[] = [RING_REFACTOR_POWER_UP, AUTOPILOT_POWER_UP, AUTO_AIM_POWER_UP]
+export const QUICK_FIX_POWER_UP: PowerUpDefinition = {
+  id: 'quick-fix',
+  name: 'Quick Fix',
+  icon: '/icons/quick-fix.svg',
+  description: `Restores ${GAME_CONFIG.powerUps.quickFixRestoreAmount} HP and ${GAME_CONFIG.powerUps.quickFixRestoreAmount} fuel.`,
+  durationSeconds: 0,
+  shortcut: 'Space',
+  activate: (context) => context.quickFix(GAME_CONFIG.powerUps.quickFixRestoreAmount),
+}
+
+export const POWER_UPS: readonly PowerUpDefinition[] = [RING_REFACTOR_POWER_UP, AUTOPILOT_POWER_UP, AUTO_AIM_POWER_UP, QUICK_FIX_POWER_UP]
 
 export function selectPowerUpDrop(randomValue = Math.random()): PowerUpDefinition {
   const index = Math.min(POWER_UPS.length - 1, Math.floor(Math.max(0, randomValue) * POWER_UPS.length))

@@ -25,8 +25,8 @@ export class Game {
   }
   private readonly state: GameState = {
     score: 0,
-    health: 100,
-    fuel: 100,
+    health: GAME_CONFIG.resources.maxHealth,
+    fuel: GAME_CONFIG.resources.maxFuel,
     speed: GAME_CONFIG.flight.forwardSpeed,
     difficulty: 'easy',
     elapsedTime: 0,
@@ -90,8 +90,8 @@ export class Game {
   reset(): void {
     this.flightProgressValue = 0
     this.state.score = 0
-    this.state.health = 100
-    this.state.fuel = 100
+    this.state.health = GAME_CONFIG.resources.maxHealth
+    this.state.fuel = GAME_CONFIG.resources.maxFuel
     this.state.speed = GAME_CONFIG.flight.forwardSpeed
     this.state.difficulty = 'easy'
     this.state.elapsedTime = 0

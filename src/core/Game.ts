@@ -6,7 +6,7 @@ import { TypedGameEventBus } from '../shared/GameEvents.ts'
 import type { GameState } from '../shared/GameState.ts'
 import type { GameSystem, GameSystemPhase } from '../shared/GameSystem.ts'
 import { Environment } from '../world/Environment.ts'
-import { StraightFlightPath, type FlightPath } from '../world/FlightPath.ts'
+import { StraightFlightPath, TransitionFlightPath, type FlightPath } from '../world/FlightPath.ts'
 import { CameraController } from './CameraController.ts'
 import { GameLoop } from './GameLoop.ts'
 import { InputManager } from './InputManager.ts'
@@ -85,9 +85,17 @@ export class Game {
   }
 
   setFlightPath(path: FlightPath): void {
-    this.path = path
-    this.cameraController.setPath(path)
-    this.environment.setPath(path)
+    if (path === this.path || path.id === this.path.id) return
+
+    const transitionPath = new TransitionFlightPath(
+      this.path,
+      path,
+      this.flightProgressValue,
+      GAME_CONFIG.environment.routeTransitionDistance,
+    )
+    this.path = transitionPath
+    this.cameraController.setPath(transitionPath)
+    this.environment.setPath(transitionPath)
   }
 
   reset(): void {
@@ -135,7 +143,7 @@ export class Game {
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
     this.player.update(this.path, this.flightProgressValue, this.input.movement, deltaTime)
-    const ringsPassed = this.environment.update(this.flightProgressValue, this.player.worldPosition)
+    const ringsPassed = this.environment.update(this.flightProgressValue, this.player.worldPosition, this.state.elapsedTime)
     if (ringsPassed > 0) {
       this.state.ringsPassed += ringsPassed
       this.onRingsPassed(this.state.ringsPassed)

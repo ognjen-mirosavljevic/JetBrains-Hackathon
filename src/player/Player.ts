@@ -41,8 +41,11 @@ export class Player {
     const velocityAlpha = 1 - Math.exp(-GAME_CONFIG.player.movementResponsiveness * deltaTime)
     this.velocity.x += (movement.x * GAME_CONFIG.player.movementSpeed - this.velocity.x) * velocityAlpha
     this.velocity.y += (movement.y * GAME_CONFIG.player.movementSpeed - this.velocity.y) * velocityAlpha
-    this.offset.x = Math.max(-GAME_CONFIG.flight.corridorHalfWidth, Math.min(GAME_CONFIG.flight.corridorHalfWidth, this.offset.x + this.velocity.x * deltaTime))
-    this.offset.y = Math.max(-GAME_CONFIG.flight.corridorHalfHeight, Math.min(GAME_CONFIG.flight.corridorHalfHeight, this.offset.y + this.velocity.y * deltaTime))
+    this.offset.x = Math.max(-GAME_CONFIG.flight.horizontalMovementLimit, Math.min(GAME_CONFIG.flight.horizontalMovementLimit, this.offset.x + this.velocity.x * deltaTime))
+    this.offset.y = Math.max(
+      GAME_CONFIG.flight.minimumVerticalMovementOffset,
+      Math.min(GAME_CONFIG.flight.maximumVerticalMovementOffset, this.offset.y + this.velocity.y * deltaTime),
+    )
 
     path.sample(progress, this.pathFrame)
     this.object.position

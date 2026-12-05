@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { ACESFilmicToneMapping, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 
 export class Renderer {
@@ -15,6 +15,8 @@ export class Renderer {
       GAME_CONFIG.camera.farPlane,
     )
     this.instance = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    this.instance.shadowMap.enabled = true
+    this.instance.shadowMap.type = PCFSoftShadowMap
     this.instance.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     this.instance.outputColorSpace = SRGBColorSpace
     this.instance.toneMapping = ACESFilmicToneMapping

@@ -18,7 +18,6 @@ export class CameraController {
 
   setPath(path: FlightPath): void {
     this.path = path
-    this.initialized = false
   }
 
   update(progress: number, deltaTime: number): void {

@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
+import type { FireInputSource } from '../core/GameAdapters.ts'
 import { getEnemyAttackInterval, getEnemyHealth, getEnemyMaxCount, getEnemySpawnInterval } from '../gameplay/Progression.ts'
 import type { GameContext } from '../shared/GameContext.ts'
 import type { GameSystem } from '../shared/GameSystem.ts'
@@ -16,12 +17,13 @@ import { Enemy } from './Enemy.ts'
 import { Projectile } from './Projectile.ts'
 
 export class CombatSystem implements GameSystem {
-  private readonly canvas: HTMLCanvasElement
+  private readonly canvas?: HTMLCanvasElement
+  private readonly remoteFire?: FireInputSource
   private readonly onStatusChange: (score: number, health: number) => void
-  private readonly crosshair: HTMLDivElement
-  private readonly targetStatus: HTMLDivElement
-  private readonly damageFlash: HTMLDivElement
-  private readonly aimRaycaster = new Raycaster()
+  private readonly crosshair?: HTMLDivElement
+  private readonly targetStatus?: HTMLDivElement
+  private readonly damageFlash?: HTMLDivElement
+  private readonly aimRaycaster?: Raycaster
   private readonly aimCoordinates = new Vector2()
   private readonly aimPoint = new Vector3()
   private readonly shotOrigin = new Vector3()
@@ -53,9 +55,21 @@ export class CombatSystem implements GameSystem {
   private isFiring = false
   private disposed = false
 
-  constructor(canvas: HTMLCanvasElement, onStatusChange: (score: number, health: number) => void = () => {}) {
-    this.canvas = canvas
+  constructor(source: HTMLCanvasElement | { input: FireInputSource; feedbackRoot?: HTMLElement }, onStatusChange: (score: number, health: number) => void = () => {}) {
     this.onStatusChange = onStatusChange
+    this.enemyBodyGeometry.rotateX(Math.PI / 2)
+    if ('input' in source) {
+      this.remoteFire = source.input
+      if (source.feedbackRoot) {
+        this.damageFlash = document.createElement('div')
+        this.damageFlash.className = 'combat-damage-flash'
+        this.damageFlash.setAttribute('aria-hidden', 'true')
+        source.feedbackRoot.append(this.damageFlash)
+      }
+      return
+    }
+    const canvas = this.canvas = source
+    this.aimRaycaster = new Raycaster()
     this.crosshair = document.createElement('div')
     this.crosshair.className = 'aim-crosshair'
     this.crosshair.setAttribute('aria-hidden', 'true')
@@ -73,7 +87,6 @@ export class CombatSystem implements GameSystem {
     this.damageFlash.setAttribute('aria-hidden', 'true')
     canvas.parentElement?.append(this.crosshair, this.targetStatus, this.damageFlash)
 
-    this.enemyBodyGeometry.rotateX(Math.PI / 2)
     canvas.addEventListener('pointermove', this.handlePointerMove)
     canvas.addEventListener('pointerdown', this.handlePointerDown)
     canvas.addEventListener('contextmenu', this.preventDefault)
@@ -90,8 +103,8 @@ export class CombatSystem implements GameSystem {
     const context = this.context
     if (!context || context.state.lifecycle !== 'playing') {
       this.lockedEnemy = undefined
-      this.crosshair.classList.remove('is-locked')
-      this.targetStatus.hidden = true
+      this.crosshair?.classList.remove('is-locked')
+      if (this.targetStatus) this.targetStatus.hidden = true
       return
     }
 
@@ -99,7 +112,7 @@ export class CombatSystem implements GameSystem {
     this.hitFeedbackRemaining = Math.max(0, this.hitFeedbackRemaining - deltaTime)
     const autoAimActive = this.autoAimRemaining > 0
     if (autoAimActive) this.autoAimRemaining = Math.max(0, this.autoAimRemaining - deltaTime)
-    this.crosshair.classList.toggle('is-hit', this.hitFeedbackRemaining > 0)
+    this.crosshair?.classList.toggle('is-hit', this.hitFeedbackRemaining > 0)
     const enemiesFrozen = context.areEnemiesFrozen()
 
     const elapsedTime = context.state.elapsedTime
@@ -135,7 +148,7 @@ export class CombatSystem implements GameSystem {
 
     this.updateAimLock()
     if (autoAimActive && this.fireCooldown === 0) this.fireAutoAimShot()
-    else if (this.isFiring && this.fireCooldown === 0) this.firePlayerProjectile()
+    else if ((this.remoteFire?.isHeld() ?? this.isFiring) && this.fireCooldown === 0) this.firePlayerProjectile()
     this.updateProjectiles(deltaTime, enemiesFrozen)
   }
 
@@ -156,25 +169,28 @@ export class CombatSystem implements GameSystem {
     this.hitFeedbackRemaining = 0
     this.isFiring = false
     this.lockedEnemy = undefined
-    this.crosshair.classList.remove('is-hit')
-    this.crosshair.classList.remove('is-locked')
-    this.targetStatus.hidden = true
-    this.targetStatus.textContent = ''
-    this.damageFlash.classList.remove('is-active')
+    this.crosshair?.classList.remove('is-hit', 'is-locked')
+    if (this.targetStatus) {
+      this.targetStatus.hidden = true
+      this.targetStatus.textContent = ''
+    }
+    this.damageFlash?.classList.remove('is-active')
     if (this.context) this.onStatusChange(this.context.state.score, this.context.state.health)
   }
 
   dispose(): void {
     if (this.disposed) return
     this.reset()
-    this.canvas.removeEventListener('pointermove', this.handlePointerMove)
-    this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
-    this.canvas.removeEventListener('contextmenu', this.preventDefault)
-    window.removeEventListener('pointerup', this.handlePointerUp)
-    window.removeEventListener('blur', this.handleBlur)
-    this.crosshair.remove()
-    this.targetStatus.remove()
-    this.damageFlash.remove()
+    if (this.canvas) {
+      this.canvas.removeEventListener('pointermove', this.handlePointerMove)
+      this.canvas.removeEventListener('pointerdown', this.handlePointerDown)
+      this.canvas.removeEventListener('contextmenu', this.preventDefault)
+      window.removeEventListener('pointerup', this.handlePointerUp)
+      window.removeEventListener('blur', this.handleBlur)
+    }
+    this.crosshair?.remove()
+    this.targetStatus?.remove()
+    this.damageFlash?.remove()
     this.enemyBodyGeometry.dispose()
     this.enemyWingGeometry.dispose()
     this.enemyMaterial.dispose()
@@ -209,7 +225,9 @@ export class CombatSystem implements GameSystem {
     if (!context || context.state.lifecycle !== 'playing') return
     this.updateAimLock()
     this.shotOrigin.copy(context.playerWorldPosition).addScaledVector(context.playerForwardDirection, 1.55)
-    if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
+    if (!this.aimRaycaster) {
+      this.aimPoint.copy(this.shotOrigin).add(context.playerForwardDirection)
+    } else if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
       this.shotDirection.subVectors(this.lockedEnemy.object.position, this.shotOrigin).normalize()
       this.aimPoint.copy(this.lockedEnemy.object.position)
         .addScaledVector(this.shotDirection, GAME_CONFIG.combat.aimPointBehindTargetDistance)
@@ -264,7 +282,7 @@ export class CombatSystem implements GameSystem {
 
   private updateAimLock(): void {
     const context = this.context
-    if (!context) return
+    if (!context || !this.aimRaycaster || !this.crosshair || !this.targetStatus) return
     context.camera.updateMatrixWorld()
     this.aimRaycaster.setFromCamera(this.aimCoordinates, context.camera)
 
@@ -339,7 +357,7 @@ export class CombatSystem implements GameSystem {
     if (!enemy) return
     this.hitFeedbackRemaining = 0.42
     const destroyed = enemy.receiveHit()
-    this.crosshair.classList.add('is-hit')
+    this.crosshair?.classList.add('is-hit')
     if (destroyed) this.destroyEnemy(index)
   }
 
@@ -362,9 +380,11 @@ export class CombatSystem implements GameSystem {
     const context = this.context
     if (!context || context.state.lifecycle !== 'playing' || context.isPlayerDamageImmune()) return
     context.damagePlayer(amount, sourceId)
-    this.damageFlash.classList.remove('is-active')
-    void this.damageFlash.offsetWidth
-    this.damageFlash.classList.add('is-active')
+    if (this.damageFlash) {
+      this.damageFlash.classList.remove('is-active')
+      void this.damageFlash.offsetWidth
+      this.damageFlash.classList.add('is-active')
+    }
 
     if (context.state.health === 0) this.isFiring = false
   }
@@ -380,6 +400,7 @@ export class CombatSystem implements GameSystem {
   }
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (!this.canvas || !this.crosshair || !this.targetStatus) return
     const bounds = this.canvas.getBoundingClientRect()
     if (bounds.width === 0 || bounds.height === 0) return
     const x = event.clientX - bounds.left

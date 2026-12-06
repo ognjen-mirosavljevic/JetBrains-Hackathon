@@ -119,4 +119,16 @@ export const GAME_CONFIG = {
   },
   scoring: { ringBonusPoints: 50 },
   round: { durationSeconds: 120 },
+  multiplayer: {
+    slots: [1, 2, 3, 4],
+    countdownSeconds: 5,
+    reconnectMs: 30_000,
+    inputTimeoutMs: 450,
+    inputHz: 25,
+    maxInputHz: 30,
+    activationIntervalMs: 250,
+    joystickDeadZone: 0.12,
+    pixelRatio: 1,
+    canyonRowsPerChunk: 25,
+  },
 } as const

@@ -1,3 +1,6 @@
+import { normalizeNickname } from '../shared/Nickname.ts'
+export { normalizeNickname }
+
 export interface LeaderboardEntry {
   id: number
   nickname: string
@@ -11,13 +14,6 @@ export type NewLeaderboardEntry = Omit<LeaderboardEntry, 'id'>
 const DATABASE_NAME = 'debug-the-sky'
 const DATABASE_VERSION = 1
 const STORE_NAME = 'leaderboard'
-const MAX_NICKNAME_LENGTH = 20
-
-export function normalizeNickname(value: string): string {
-  return Array.from(value.normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim())
-    .slice(0, MAX_NICKNAME_LENGTH)
-    .join('')
-}
 
 export function getTopLeaderboardEntries(entries: readonly LeaderboardEntry[], limit = 10): LeaderboardEntry[] {
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 10

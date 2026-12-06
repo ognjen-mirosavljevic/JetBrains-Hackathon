@@ -1,0 +1,41 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; color: #fff3df; background: #111e25; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+#controller {
+  min-height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+h1 { font-size: clamp(1.2rem, 5vw, 1.65rem); margin: 0; }
+p { margin: 8px 0; }
+form { display: grid; gap: 8px; max-width: 25rem; }
+input, button { font: inherit; border-radius: 10px; padding: 12px; }
+input { border: 1px solid #bac5c9; background: #0b161d; color: inherit; }
+button { border: 0; background: #ffd092; color: #152027; font-weight: 700; }
+button:disabled { opacity: .55; }
+[data-error] { color: #ffac9b; }
+[data-slots] { padding: 0; list-style: none; }
+[data-slots] li { border-bottom: 1px solid #ffffff30; padding: 8px 0; overflow-wrap: anywhere; }
+.controls { display: grid; grid-template-columns: 1fr 1fr; align-items: center; justify-items: center; gap: 12px; min-height: 64dvh; }
+.controls, .controls button, .joystick { touch-action: none; user-select: none; -webkit-user-select: none; }
+.joystick {
+  display: grid;
+  place-items: center;
+  width: clamp(104px, min(31vw, 49dvh), 220px);
+  aspect-ratio: 1;
+  border: 2px solid #a6ccdd;
+  border-radius: 50%;
+  background: #203944;
+}
+.joystick span { width: 46%; aspect-ratio: 1; border-radius: 50%; background: #93d7ee; pointer-events: none; }
+.actions { display: grid; gap: 12px; width: min(100%, 200px); }
+[data-fire] { min-height: 64px; background: #f9a05f; }
+[data-fire].is-held { background: #fff1c6; }
+[data-activate] { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
+[data-item-icon] { width: 22px; height: 22px; }
+.rotate-hint { display: none; }
+@media (orientation: portrait) {
+  .rotate-hint { display: block; grid-column: 1 / -1; color: #bcd3da; }
+  .controls { align-content: end; padding-bottom: 5dvh; }
+}

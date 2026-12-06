@@ -213,11 +213,11 @@ export class Environment {
   private nextPowerUpSequence = 0
   private hasPreviousPosition = false
 
-  constructor(scene: Scene, path: FlightPath) {
+  constructor(scene: Scene, path: FlightPath, canyonRowsPerChunk?: number) {
     this.path = path
     this.root.name = 'flight-environment'
     scene.add(this.root)
-    this.scenery = new CanyonScenery(scene, this.root, path)
+    this.scenery = new CanyonScenery(scene, this.root, path, canyonRowsPerChunk)
     for (const bonusId of Object.keys(GAME_CONFIG.routeBonuses) as RouteBonusId[]) {
       const definition = getRouteBonusDefinition(bonusId)
       if (!definition) continue

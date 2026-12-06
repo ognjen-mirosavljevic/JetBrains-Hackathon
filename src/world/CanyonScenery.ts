@@ -51,9 +51,11 @@ export class CanyonScenery {
   private readonly chunks: CanyonChunk[] = []
   private firstChunk = Number.NaN
   private path: FlightPath
+  private readonly rowsPerChunk: number
 
-  constructor(scene: Scene, parent: Group, path: FlightPath) {
+  constructor(scene: Scene, parent: Group, path: FlightPath, rowsPerChunk = ROW_COUNT) {
     this.path = path
+    this.rowsPerChunk = rowsPerChunk
     scene.background = new Color(0xc7dce2)
     scene.fog = new FogExp2(0xb6cbd2, 0.0035)
     const fill = new HemisphereLight(0xd9efff, 0x925b40, 1.72)
@@ -102,8 +104,8 @@ export class CanyonScenery {
 
   private createChunk(index: number): CanyonChunk {
     const canyon = this.path instanceof BranchingFlightPath ? this.path : null
-    const sections = Array.from({ length: ROW_COUNT }, (_, row): Section => {
-      const distance = (index + row / (ROW_COUNT - 1)) * CHUNK_LENGTH
+    const sections = Array.from({ length: this.rowsPerChunk }, (_, row): Section => {
+      const distance = (index + row / (this.rowsPerChunk - 1)) * CHUNK_LENGTH
       const frame = createFlightPathFrame()
       if (canyon) {
         canyon.sampleCenterline(distance, frame)

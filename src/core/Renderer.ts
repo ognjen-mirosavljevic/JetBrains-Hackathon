@@ -37,6 +37,7 @@ export class Renderer {
 
   dispose(): void {
     this.instance.dispose()
+    this.instance.forceContextLoss()
     this.instance.domElement.remove()
   }
 }

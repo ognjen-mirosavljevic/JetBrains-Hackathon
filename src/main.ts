@@ -172,6 +172,11 @@ app.innerHTML = `
           <span><small>ONE PILOT · ONE CANYON</small><strong>Singleplayer</strong><em>Fly, collect rings, and compete for a place on the leaderboard.</em></span>
           <span class="mode-option__arrow" aria-hidden="true">↗</span>
         </button>
+        <button class="mode-option" type="button" data-multiplayer>
+          <span class="mode-option__glyph" aria-hidden="true">02</span>
+          <span><strong>Multiplayer</strong><em>Four pilots on one screen. Use your phones as controllers.</em></span>
+          <span class="mode-option__arrow" aria-hidden="true">↗</span>
+        </button>
         <button class="secondary-action mode-back" type="button" data-close-mode>Back to main menu</button>
       </div>
     </section>
@@ -465,7 +470,7 @@ const refreshLeaderboard = async (): Promise<void> => {
 
 let previousRingsPassed = 0
 let indicatorTimeout: number | undefined
-const game = new Game(viewport, (count, scoreAdded) => {
+const createSingleplayer = () => new Game(viewport, (count, scoreAdded) => {
   ringsPassed.textContent = String(count)
   const bonus = count - previousRingsPassed
   previousRingsPassed = count
@@ -517,6 +522,31 @@ const game = new Game(viewport, (count, scoreAdded) => {
   const percentPerSecond = (fuelDrainPerSecond / GAME_CONFIG.fuel.max) * 100
   fuelDrainDisplay.textContent = `${percentPerSecond.toFixed(1)}%/s`
 }, updatePowerUpInventory, updateActivePowerUpTimers, updateRouteBonus, flashRouteBonusFeedback)
+let game = createSingleplayer()
+let hostLobby: import('./multiplayer/HostLobby.ts').HostLobby | undefined
+let pageDisposed = false
+const multiplayerButton = app.querySelector<HTMLButtonElement>('[data-multiplayer]')!
+const openMultiplayer = async (): Promise<void> => {
+  multiplayerButton.disabled = true
+  try {
+    const { HostLobby } = await import('./multiplayer/HostLobby.ts')
+    if (pageDisposed || modeScreen.hidden) return
+    game.dispose()
+    gameShell.hidden = true
+    hostLobby = new HostLobby(app, () => {
+      hostLobby = undefined
+      gameShell.hidden = false
+      game = createSingleplayer()
+      game.start()
+      showScreen('menu')
+      openModeButton.focus()
+    })
+  } catch (error) {
+    console.error('Unable to open multiplayer', error)
+  } finally {
+    multiplayerButton.disabled = false
+  }
+}
 const startSingleplayer = (): void => {
   previousRingsPassed = 0
   game.startSingleplayer()
@@ -561,6 +591,7 @@ closeInstructionsButtons.forEach((button) => button.addEventListener('click', re
 openModeButton.addEventListener('click', showModePicker)
 closeModeButtons.forEach((button) => button.addEventListener('click', returnToMainMenu))
 singleplayerButton.addEventListener('click', startSingleplayer)
+multiplayerButton.addEventListener('click', openMultiplayer)
 nicknameForm.addEventListener('submit', submitResult)
 flyAgainButton.addEventListener('click', flyAgain)
 document.addEventListener('keydown', handleMenuEscape)
@@ -568,12 +599,15 @@ game.start()
 void refreshLeaderboard()
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
+  pageDisposed = true
+  hostLobby?.dispose()
   if (indicatorTimeout !== undefined) window.clearTimeout(indicatorTimeout)
   openInstructionsButton.removeEventListener('click', showInstructions)
   closeInstructionsButtons.forEach((button) => button.removeEventListener('click', returnToMainMenu))
   openModeButton.removeEventListener('click', showModePicker)
   closeModeButtons.forEach((button) => button.removeEventListener('click', returnToMainMenu))
   singleplayerButton.removeEventListener('click', startSingleplayer)
+  multiplayerButton.removeEventListener('click', openMultiplayer)
   nicknameForm.removeEventListener('submit', submitResult)
   flyAgainButton.removeEventListener('click', flyAgain)
   document.removeEventListener('keydown', handleMenuEscape)

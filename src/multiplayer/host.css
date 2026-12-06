@@ -1,0 +1,41 @@
+.mp-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+  color: #fff4df;
+  background: #101d23;
+}
+.mp-shell [hidden] { display: none !important; }
+.mp-card { position: relative; z-index: 1; width: min(100%, 700px); padding: clamp(16px, 4vw, 32px); border: 1px solid #e5ad643d; border-radius: 20px; background: #192b32; }
+.mp-card h2 { margin: 0; }
+.mp-lobby { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 24px; }
+.mp-lobby img { display: block; max-width: 100%; height: auto; margin-bottom: 14px; }
+.mp-lobby label { display: grid; gap: 4px; margin: 8px 0; }
+.mp-lobby select { width: 100%; padding: 8px; background: #0c171c; color: #fff4df; border: 1px solid #8b9ea5; border-radius: 6px; }
+.mp-lobby ol { list-style: none; margin: 0; padding: 0; }
+.mp-lobby li { padding: 12px 8px; border-bottom: 1px solid #ffffff25; overflow-wrap: anywhere; }
+.mp-card button { padding: 8px 14px; margin-block: 8px; color: #121a20; background: #ffd093; border: 0; border-radius: 7px; cursor: pointer; }
+.mp-card button:disabled { opacity: .5; cursor: default; }
+.mp-flight { position: absolute; inset: 0; visibility: hidden; overflow: hidden; }
+.mp-flight.is-playing { visibility: visible; }
+.mp-flight canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mp-flight-huds { position: absolute; inset: 0; z-index: 1; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); pointer-events: none; }
+.mp-pilot { position: relative; min-width: 0; overflow: hidden; border: 1px solid #132029cc; text-shadow: 0 1px 4px #000; }
+.mp-pilot-bar, .mp-pilot-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; position: absolute; inset-inline: 0; padding: 6px 9px; background: #0b151bdc; font-size: clamp(10px, 1.3vw, 17px); }
+.mp-pilot-bar { top: 0; }
+.mp-pilot-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.mp-pilot-bar meter { width: clamp(25px, 5vw, 100px); }
+.mp-pilot-footer { bottom: 0; justify-content: space-between; }
+.mp-pilot-footer [data-guidance].is-aligned { color: #9beeb1; }
+.mp-pilot-status, .mp-pilot-feedback { position: absolute; inset-inline: 0; text-align: center; margin: 0; padding: 8px; background: #0b151bdc; }
+.mp-pilot-status { top: 46%; font-weight: 750; }
+.mp-pilot-feedback { top: 25%; color: #ffe796; }
+.mp-end-flight { position: absolute; z-index: 2; bottom: 44px; left: 50%; translate: -50% 0; padding: 6px 12px; border: 1px solid #ffd093; border-radius: 8px; color: #fff4df; background: #18272bea; cursor: pointer; }
+.mp-results ol { padding-left: 24px; }
+.mp-results li { padding: 10px 12px; border-bottom: 1px solid #ffffff24; overflow-wrap: anywhere; }
+.mp-results li span { display: block; }
+.mp-results .is-winner { color: #ffd093; background: #ffd09320; border-radius: 8px; }

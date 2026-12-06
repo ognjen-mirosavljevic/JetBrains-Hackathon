@@ -16,13 +16,15 @@ import { Environment } from '../world/Environment.ts'
 import { BranchingFlightPath, type FlightPath } from '../world/FlightPath.ts'
 import { CameraController } from './CameraController.ts'
 import { GameLoop } from './GameLoop.ts'
+import type { ExternalGameOptions, GameRenderView, PlayerInputSource } from './GameAdapters.ts'
 import { InputManager } from './InputManager.ts'
 import { Renderer } from './Renderer.ts'
 
 export class Game {
   private readonly scene = new Scene()
-  private readonly renderer: Renderer
-  private readonly input = new InputManager()
+  private readonly renderer: GameRenderView
+  private readonly input: PlayerInputSource
+  private readonly keyboard?: InputManager
   private readonly player = new Player()
   private readonly onRingsPassed: (count: number, scoreAdded: number) => void
   private readonly onRingAlignment: (onCourse: boolean) => void
@@ -60,7 +62,7 @@ export class Game {
   private readonly combat: CombatSystem
   private readonly fuelSystem: FuelSystem
   private readonly cameraController: CameraController
-  private readonly loop: GameLoop
+  private readonly loop?: GameLoop
   private readonly context: GameContext
   private flightProgressValue = 0
   private autopilotRemaining = 0
@@ -86,6 +88,7 @@ export class Game {
     onActivePowerUpTimersChange: (timers: { name: string; remainingSeconds: number }[]) => void = () => {},
     onRouteBonusChange: (bonus: RouteBonusDefinition | null) => void = () => {},
     onRouteBonusFeedback: (message: string) => void = () => {},
+    external?: ExternalGameOptions,
   ) {
     this.onRingsPassed = onRingsPassed
     this.onRingAlignment = onRingAlignment
@@ -98,11 +101,14 @@ export class Game {
     this.onActivePowerUpTimersChange = onActivePowerUpTimersChange
     this.onRouteBonusChange = onRouteBonusChange
     this.onRouteBonusFeedback = onRouteBonusFeedback
-    this.renderer = new Renderer(container)
+    const localRenderer = external ? undefined : new Renderer(container)
+    this.renderer = external?.renderView ?? localRenderer!
+    this.keyboard = external ? undefined : new InputManager()
+    this.input = external?.input ?? this.keyboard!
     this.scene.add(this.player.object)
-    this.environment = new Environment(this.scene, this.path)
+    this.environment = new Environment(this.scene, this.path, external ? GAME_CONFIG.multiplayer.canyonRowsPerChunk : undefined)
     this.cameraController = new CameraController(this.renderer.camera, this.path)
-    this.loop = new GameLoop(this.update, GAME_CONFIG.simulation.maxDeltaTime)
+    if (!external) this.loop = new GameLoop(this.update, GAME_CONFIG.simulation.maxDeltaTime)
 
     const game = this
     this.context = {
@@ -125,7 +131,10 @@ export class Game {
       const drop = selectEnemyPowerUpDrop(Math.random(), this.debuggerRemaining > 0)
       if (drop) this.environment.spawnPowerUp(position, distance, drop.id)
     })
-    this.combat = new CombatSystem(this.renderer.instance.domElement, this.onCombatStatus)
+    this.combat = new CombatSystem(
+      external ? { input: external.input, feedbackRoot: external.feedbackRoot } : localRenderer!.instance.domElement,
+      this.onCombatStatus,
+    )
     this.fuelSystem = new FuelSystem(
       (amount) => this.consumeFuel(amount),
       () => this.state.speed / GAME_CONFIG.flight.forwardSpeed,
@@ -139,7 +148,8 @@ export class Game {
 
   start(): void {
     if (this.disposed) throw new Error('Cannot restart a disposed game')
-    this.input.connect()
+    if (!this.loop) throw new Error('External games are driven by a session loop')
+    this.keyboard?.connect()
     window.addEventListener('resize', this.handleResize)
     this.reset()
     this.state.lifecycle = 'main-menu'
@@ -216,9 +226,12 @@ export class Game {
 
   dispose(): void {
     if (this.disposed) return
-    this.loop.stop()
-    window.removeEventListener('resize', this.handleResize)
-    this.input.dispose()
+    if (this.loop) {
+      this.loop.stop()
+      window.removeEventListener('resize', this.handleResize)
+    }
+    this.keyboard?.dispose()
+    this.input.reset()
     Object.values(this.systems).flat().forEach((system) => system.dispose())
     this.events.clear()
     this.player.dispose()
@@ -232,12 +245,30 @@ export class Game {
       if (this.state.lifecycle === 'game-over' || this.state.lifecycle === 'results') {
         this.player.updateCrash(deltaTime)
       }
-      this.renderer.render(this.scene)
-      return
+    } else {
+      this.step(deltaTime)
+      if (!this.isPlaying()) this.player.updateCrash(deltaTime)
     }
+    this.render()
+  }
+
+  getSnapshot(): Readonly<GameState> { return { ...this.state } }
+
+  getStoredPowerUp(): PowerUpDefinition | null { return this.powerUpInventory.current }
+
+  isPlaying(): boolean { return !this.disposed && this.state.lifecycle === 'playing' }
+
+  render(): void { if (!this.disposed) this.renderer.render(this.scene) }
+
+  step(deltaTime: number): void {
+    if (!this.isPlaying() || !Number.isFinite(deltaTime) || deltaTime <= 0) return
+    deltaTime = Math.min(deltaTime, GAME_CONFIG.simulation.maxDeltaTime)
 
     const activationShortcut = this.input.consumePowerUpActivation()
-    if (activationShortcut) this.activatePowerUp(activationShortcut)
+    if (activationShortcut === true) {
+      const item = this.powerUpInventory.current
+      if (item && !item.autoActivateOnPickup) this.activatePowerUp(item.shortcut)
+    } else if (activationShortcut) this.activatePowerUp(activationShortcut)
     this.updateActivePowerUpTimers(deltaTime)
     const breakpointRemainingBeforeUpdate = this.breakpointRemaining
     this.breakpointPausedThisFrame = breakpointRemainingBeforeUpdate > 0
@@ -272,11 +303,7 @@ export class Game {
     }
 
     this.systems['before-player'].forEach((system) => system.update(deltaTime))
-    if (this.state.lifecycle !== 'playing') {
-      this.player.updateCrash(deltaTime)
-      this.renderer.render(this.scene)
-      return
-    }
+    if (!this.isPlaying()) return
 
     const movement = this.autopilotRemaining > 0
       ? this.environment.getAutopilotMovement(this.flightProgressValue, this.player.worldPosition)
@@ -333,7 +360,6 @@ export class Game {
     this.systems['after-gameplay'].forEach((system) => system.update(deltaTime))
     if (this.autopilotRemaining > 0) this.autopilotRemaining = Math.max(0, this.autopilotRemaining - deltaTime)
     if (this.autopilotImmunityRemaining > 0) this.autopilotImmunityRemaining = Math.max(0, this.autopilotImmunityRemaining - deltaTime)
-    this.renderer.render(this.scene)
   }
 
   private readonly handleResize = (): void => this.renderer.resize()
@@ -470,6 +496,7 @@ export class Game {
   private endGame(reason: GameEventMap['game-over']['reason']): void {
     if (this.state.lifecycle !== 'playing') return
     this.state.lifecycle = 'game-over'
+    if (!this.loop) this.input.reset()
     if (this.activePowerUpTimers.size > 0) {
       this.activePowerUpTimers.clear()
       this.onActivePowerUpTimersChange([])

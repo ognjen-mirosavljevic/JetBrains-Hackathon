@@ -56,10 +56,10 @@ export class CanyonScenery {
   constructor(scene: Scene, parent: Group, path: FlightPath, rowsPerChunk = ROW_COUNT) {
     this.path = path
     this.rowsPerChunk = rowsPerChunk
-    scene.background = new Color(0xc7dce2)
-    scene.fog = new FogExp2(0xb6cbd2, 0.0035)
-    const fill = new HemisphereLight(0xd9efff, 0x925b40, 1.72)
-    const sun = new DirectionalLight(0xffdfb0, 2.55)
+    scene.background = new Color(0x151022)
+    scene.fog = new FogExp2(0x392236, 0.0035)
+    const fill = new HemisphereLight(0xdcd4ff, 0x592438, 1.62)
+    const sun = new DirectionalLight(0xffe5ca, 2.35)
     sun.position.set(-43, 36, -70)
     this.sky.renderOrder = -1
     this.root.add(fill, sun, this.sky)

@@ -21,4 +21,5 @@ export interface ExternalGameOptions {
   readonly input: PlayerInputSource & FireInputSource
   readonly renderView: GameRenderView
   readonly feedbackRoot?: HTMLElement
+  readonly sound?: boolean
 }

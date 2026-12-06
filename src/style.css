@@ -356,6 +356,28 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .game-shell:not([data-screen="playing"]) .power-up-pickup-hint,
 .game-shell:not([data-screen="playing"]) .controls-hint { display: none; }
 
+.idle-preview-banner {
+  display: none;
+  position: absolute;
+  z-index: 5;
+  top: clamp(14px, 3vw, 36px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 16px;
+  border: 1px solid #ffcc8277;
+  border-radius: 12px;
+  background: #101c29e8;
+  color: #fff9ed;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.game-shell[data-screen="preview"] .idle-preview-banner { display: grid; justify-items: center; gap: 4px; }
+.idle-preview-banner strong { color: #ffcc82; text-transform: uppercase; letter-spacing: .12em; }
+.idle-preview-banner__hint { color: #cbdbe0; font-size: .8em; }
+
 .screen-overlay {
   position: absolute;
   z-index: 8;

@@ -145,7 +145,7 @@ export class Game {
     )
     this.registerSystem(this.combat)
     this.registerSystem(this.fuelSystem, 'before-player')
-    installFlightAudio(this.events)
+    if (external?.sound !== false) installFlightAudio(this.events)
   }
 
   start(): void {

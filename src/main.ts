@@ -1,6 +1,7 @@
 import './style.css'
 import { GAME_CONFIG } from './config/GameConfig.ts'
 import { Game } from './core/Game.ts'
+import { IdlePreview } from './core/IdlePreview.ts'
 import { formatElapsedTime, normalizeNickname } from './gameplay/LeaderboardStore.ts'
 import { SharedLeaderboard } from './gameplay/SharedLeaderboard.ts'
 import type { RouteBonusDefinition } from './gameplay/RouteBonus.ts'
@@ -38,6 +39,11 @@ const homeScoringCards = [
 
 app.innerHTML = `
   <main class="game-shell" data-screen="menu" aria-label="Canyon Run">
+    <aside class="idle-preview-banner" aria-label="Gameplay preview">
+      <strong>Demo flight</strong>
+      <span data-preview-status></span>
+      <span class="idle-preview-banner__hint">Move the mouse or press any key to play</span>
+    </aside>
     <div class="game-viewport" data-game-viewport></div>
     <div class="game-vignette" aria-hidden="true"></div>
     <header class="game-brand">
@@ -410,7 +416,7 @@ const flashRouteBonusFeedback = (message: string): void => {
   }, 1400)
 }
 
-const showScreen = (screen: 'menu' | 'playing' | 'nickname' | 'results'): void => {
+const showScreen = (screen: 'menu' | 'playing' | 'nickname' | 'results' | 'preview'): void => {
   gameShell.dataset.screen = screen
   mainMenu.hidden = screen !== 'menu'
   instructionsScreen.hidden = true
@@ -614,10 +620,25 @@ nicknameForm.addEventListener('submit', submitResult)
 flyAgainButton.addEventListener('click', flyAgain)
 document.addEventListener('keydown', handleMenuEscape)
 game.start()
+const preview = new IdlePreview(
+  viewport,
+  gameShell.querySelector<HTMLElement>('[data-preview-status]')!,
+  () => gameShell.dataset.screen === 'menu' && !gameShell.hidden && !multiplayerButton.disabled,
+  () => {
+    game.dispose()
+    showScreen('preview')
+  },
+  () => {
+    showScreen('menu')
+    game = createSingleplayer()
+    game.start()
+  },
+)
 void refreshLeaderboard()
 
 if (import.meta.hot) import.meta.hot.dispose(() => {
   pageDisposed = true
+  preview.dispose()
   hostLobby?.dispose()
   if (indicatorTimeout !== undefined) window.clearTimeout(indicatorTimeout)
   openInstructionsButton.removeEventListener('click', showInstructions)

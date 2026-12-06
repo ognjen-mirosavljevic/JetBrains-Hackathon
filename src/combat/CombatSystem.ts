@@ -247,6 +247,7 @@ export class CombatSystem implements GameSystem {
     ))
     context.scene.add(this.projectiles[this.projectiles.length - 1]!.mesh)
     this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
+    context.events.emit('player-fired', undefined)
   }
 
   private fireAutoAimShot(): void {
@@ -278,6 +279,7 @@ export class CombatSystem implements GameSystem {
     this.projectiles.push(projectile)
     context.scene.add(projectile.mesh)
     this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
+    context.events.emit('player-fired', undefined)
   }
 
   private updateAimLock(): void {

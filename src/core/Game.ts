@@ -1,4 +1,5 @@
 import { Scene } from 'three'
+import { installFlightAudio } from '../audio/FlightAudio.ts'
 import { CombatSystem } from '../combat/CombatSystem.ts'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
 import { FuelSystem, applyFuelChange } from '../gameplay/FuelSystem.ts'
@@ -144,6 +145,7 @@ export class Game {
     )
     this.registerSystem(this.combat)
     this.registerSystem(this.fuelSystem, 'before-player')
+    installFlightAudio(this.events)
   }
 
   start(): void {

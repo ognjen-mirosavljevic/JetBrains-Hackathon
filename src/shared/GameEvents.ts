@@ -3,6 +3,7 @@ import type { Difficulty } from './Difficulty.ts'
 import type { RouteBonusId, RoutePosition } from './RouteBonus.ts'
 
 export interface GameEventMap {
+  'player-fired': undefined
   'enemy-destroyed': { readonly enemyId: string; readonly score: number; readonly position: Vector3; readonly distance: number }
   'player-damaged': { readonly amount: number; readonly sourceId?: string }
   'ring-collected': { readonly ringId: string; readonly position: Vector3 }

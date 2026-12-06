@@ -15,6 +15,8 @@ npm run server
 
 Open `http://localhost:3000` on the host and choose **Multiplayer**. The lobby shows a QR code for the detected Wi-Fi address. If you're using a different adapter or the lobby asks you to pick a network, choose the host's Wi-Fi or hotspot IPv4 address under **Host network**. On Windows, `ipconfig` shows the IPv4 address under the active adapter.
 
+If scanning does not open the controller, paste the lobby's **Phone join URL** into Chrome or Safari, including its session parameter. Use the lobby's **Phone connection test** URL on the phone if it still fails. The test works without JavaScript and shows **Laptop reached** if the phone can reach the server. If it times out, check the host adapter IP and firewall. If the Wi-Fi isolates devices from one another, try the laptop hotspot and use its new QR. If the test works but joining fails, reopen the host lobby and use its current join URL.
+
 - Connect the host and all phones to the same Wi-Fi or laptop hotspot. Use a network that allows devices to reach one another.
 - Allow inbound TCP port **3000** on the host's Windows **Private** network profile. If you set `PORT`, allow that port instead.
 - If autodetection cannot find the right address, set `MULTIPLAYER_PUBLIC_URL` to the reachable origin before starting the server. For example, in PowerShell use `$env:MULTIPLAYER_PUBLIC_URL = 'http://192.168.1.23:3000'`.

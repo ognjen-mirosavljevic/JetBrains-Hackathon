@@ -9,6 +9,7 @@ body { margin: 0; }
 }
 h1 { font-size: clamp(1.2rem, 5vw, 1.65rem); margin: 0; }
 p { margin: 8px 0; }
+a { color: #93d7ee; }
 form { display: grid; gap: 8px; max-width: 25rem; }
 input, button { font: inherit; border-radius: 10px; padding: 12px; }
 input { border: 1px solid #bac5c9; background: #0b161d; color: inherit; }

@@ -15,6 +15,7 @@ root.innerHTML = `
     <button type="submit">Join flight</button>
   </form>
   <p data-error role="alert" hidden></p>
+  <p data-network-help hidden><a href="/lan-check">Check the connection to the laptop</a></p>
   <ol data-slots aria-label="Pilot slots" hidden></ol>
   <section data-controls class="controls" aria-label="Flight controls" hidden>
     <p class="rotate-hint">Rotate to landscape for more room.</p>
@@ -39,6 +40,7 @@ const form = element<HTMLFormElement>('[data-join]')
 const nickname = element<HTMLInputElement>('#nickname')
 const joinButton = element<HTMLButtonElement>('[type=submit]')
 const error = element('[data-error]')
+const networkHelp = element('[data-network-help]')
 const slots = element('[data-slots]')
 const controls = element('[data-controls]')
 const joystick = element('[data-joystick]')
@@ -188,6 +190,7 @@ function close(reason: string): void {
 }
 
 socket.on('connect', () => {
+  networkHelp.hidden = true
   offset = 0
   const sent = Date.now()
   void socket.timeout(3000).emitWithAck('session:clock').then((reply) => {
@@ -210,9 +213,12 @@ socket.on('disconnect', () => {
   form.hidden = slots.hidden = controls.hidden = true
   title.textContent = 'Multiplayer lobby'
   status.textContent = 'Connection lost. Reconnecting…'
+  networkHelp.hidden = false
 })
 socket.on('connect_error', () => {
-  if (!closed) status.textContent = 'Host unavailable. Check Wi-Fi and that the LAN server is running. Retrying…'
+  if (closed) return
+  networkHelp.hidden = false
+  status.textContent = `Could not connect to ${location.host}. Check that both devices are on the same Wi-Fi and that the LAN server is running. Retrying…`
 })
 socket.on('session:lobby', updateLobby)
 socket.on('session:countdown', updateLobby)

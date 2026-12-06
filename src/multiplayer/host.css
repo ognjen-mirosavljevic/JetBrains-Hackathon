@@ -15,7 +15,9 @@
 .mp-lobby { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 24px; }
 .mp-lobby img { display: block; max-width: 100%; height: auto; margin-bottom: 14px; }
 .mp-lobby label { display: grid; gap: 4px; margin: 8px 0; }
-.mp-lobby select { width: 100%; padding: 8px; background: #0c171c; color: #fff4df; border: 1px solid #8b9ea5; border-radius: 6px; }
+.mp-lobby select, .mp-lobby input { width: 100%; min-width: 0; padding: 8px; background: #0c171c; color: #fff4df; border: 1px solid #8b9ea5; border-radius: 6px; }
+.mp-join-details a { color: #a5e3eb; overflow-wrap: anywhere; }
+.mp-join-details p:empty { display: none; }
 .mp-lobby ol { list-style: none; margin: 0; padding: 0; }
 .mp-lobby li { padding: 12px 8px; border-bottom: 1px solid #ffffff25; overflow-wrap: anywhere; }
 .mp-card button { padding: 8px 14px; margin-block: 8px; color: #121a20; background: #ffd093; border: 0; border-radius: 7px; cursor: pointer; }

@@ -50,7 +50,20 @@ export function createLanServer({ publicUrl = process.env.MULTIPLAYER_PUBLIC_URL
   const explicit = parsePublicUrl(publicUrl)
   const app = express()
   app.disable('x-powered-by')
-  app.use(express.static(fileURLToPath(new URL('../dist/', import.meta.url))))
+  app.get('/lan-check', (_request, response) => {
+    response.set('Cache-Control', 'no-store').send(`<!doctype html>
+      <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Debug the Sky LAN check</title><h1>Laptop reached</h1>
+      <p>This device can reach the Debug the Sky LAN server. Return to the controller or scan the current QR from the host lobby.</p></html>`)
+  })
+  app.use(express.static(fileURLToPath(new URL('../dist/', import.meta.url)), {
+    setHeaders(response, path) {
+      if (path.endsWith('.html')) response.setHeader('Cache-Control', 'no-store')
+    },
+  }))
+  app.get(['/', '/controller.html'], (_request, response) => {
+    response.status(503).type('text').send('Game build missing. On the laptop, run npm run build, then reload this page.')
+  })
   const http = createServer(app)
   const io = new Server(http, {
     maxHttpBufferSize: 2048,
@@ -80,6 +93,12 @@ export function createLanServer({ publicUrl = process.env.MULTIPLAYER_PUBLIC_URL
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { http, close } = createLanServer()
   const port = Number(process.env.PORT ?? 3000)
+  http.once('error', (error) => {
+    console.error(error.code === 'EADDRINUSE'
+      ? `Port ${port} is in use. Open http://localhost:${port} if Debug the Sky is already running, or stop the other process and retry.`
+      : `Could not start the LAN server: ${error.message}`)
+    process.exitCode = 1
+  })
   http.listen(port, '0.0.0.0', () => console.log(`LAN server listening on port ${port}`))
   const stop = () => { void close() }
   process.once('SIGINT', stop)

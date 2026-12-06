@@ -23,6 +23,10 @@ export class HostLobby {
   private readonly select: HTMLSelectElement
   private readonly qr: HTMLImageElement
   private readonly qrHint: HTMLElement
+  private readonly joinDetails: HTMLElement
+  private readonly joinUrl: HTMLInputElement
+  private readonly lanCheck: HTMLAnchorElement
+  private readonly copyStatus: HTMLElement
   private readonly status: HTMLElement
   private readonly slots: HTMLOListElement
   private readonly onExit: () => void
@@ -40,6 +44,12 @@ export class HostLobby {
             <img data-mp-qr hidden width="240" height="240" alt="Multiplayer QR code">
             <p data-mp-qr-hint>Waiting for the server to create a session.</p>
             <label data-mp-interfaces hidden>Host network<select data-mp-select></select></label>
+            <div class="mp-join-details" data-mp-join-details hidden>
+              <label>Phone join URL<input data-mp-join-url type="url" readonly spellcheck="false"></label>
+              <button data-mp-copy type="button">Copy join URL</button>
+              <p data-mp-copy-status role="status"></p>
+              <p>Phone connection test <a data-mp-lan-check target="_blank" rel="noopener"></a></p>
+            </div>
             <p>Connect all phones to the host’s Wi-Fi or hotspot.</p>
           </div>
           <ol data-mp-slots aria-label="Pilot slots"></ol>
@@ -62,6 +72,11 @@ export class HostLobby {
     this.select = this.root.querySelector('[data-mp-select]')!
     this.qr = this.root.querySelector('[data-mp-qr]')!
     this.qrHint = this.root.querySelector('[data-mp-qr-hint]')!
+    this.joinDetails = this.root.querySelector('[data-mp-join-details]')!
+    this.joinUrl = this.root.querySelector('[data-mp-join-url]')!
+    this.lanCheck = this.root.querySelector('[data-mp-lan-check]')!
+    this.copyStatus = this.root.querySelector('[data-mp-copy-status]')!
+    this.root.querySelector<HTMLButtonElement>('[data-mp-copy]')!.onclick = () => { void this.copyJoinUrl() }
     this.slots = this.root.querySelector('[data-mp-slots]')!
     this.select.addEventListener('change', () => { void this.renderQr(this.select.value) })
     this.root.querySelector<HTMLButtonElement>('[data-mp-exit]')!.onclick = () => this.exit()
@@ -154,8 +169,13 @@ export class HostLobby {
     const revision = ++this.qrRevision
     this.qr.hidden = true
     this.qrHint.hidden = false
+    this.joinDetails.hidden = !url
+    this.joinUrl.value = url
+    this.copyStatus.textContent = ''
     this.qrHint.textContent = url ? 'Generating QR code…' : 'Choose the host network to show the QR code.'
     if (!url) return
+    this.lanCheck.href = new URL('/lan-check', url).href
+    this.lanCheck.textContent = this.lanCheck.href
     try {
       const source = await toDataURL(url, { width: 240, margin: 4, errorCorrectionLevel: 'M' })
       if (this.disposed || revision !== this.qrRevision) return
@@ -164,8 +184,25 @@ export class HostLobby {
       this.qrHint.textContent = `Scan with your phone to join · ${new URL(url).host}`
     } catch {
       if (this.disposed || revision !== this.qrRevision) return
-      this.qrHint.textContent = 'Could not generate the QR code. Reopen the lobby to retry.'
+      this.qrHint.textContent = 'Could not generate the QR code. Use the phone join URL below.'
     }
+  }
+
+  private async copyJoinUrl(): Promise<void> {
+    const url = this.joinUrl.value
+    let copied = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url)
+        copied = true
+      }
+    } catch { /* Plain HTTP may require selecting the URL instead. */ }
+    if (url !== this.joinUrl.value || this.disposed) return
+    if (!copied) {
+      this.joinUrl.select()
+      copied = document.execCommand('copy')
+    }
+    this.copyStatus.textContent = copied ? 'Join URL copied.' : 'Join URL selected. Press Ctrl+C to copy.'
   }
 
   private showError(message: string): void {
@@ -176,7 +213,7 @@ export class HostLobby {
     this.card.hidden = false
     this.results.hidden = this.endFlight.hidden = this.qr.hidden = true
     this.qr.removeAttribute('src')
-    this.qrHint.hidden = true
+    this.qrHint.hidden = this.joinDetails.hidden = true
     this.select.replaceChildren()
     this.root.querySelector<HTMLElement>('[data-mp-interfaces]')!.hidden = true
     this.slots.replaceChildren()

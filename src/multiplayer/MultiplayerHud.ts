@@ -11,7 +11,10 @@ export class MultiplayerHud {
   private readonly health: HTMLMeterElement
   private readonly fuel: HTMLMeterElement
   private readonly details: HTMLElement
-  private readonly loadout: HTMLElement
+  private readonly routeBonus: HTMLElement
+  private readonly powerUp: HTMLElement
+  private readonly powerUpIcon: HTMLImageElement
+  private readonly powerUpName: HTMLElement
   private readonly status: HTMLElement
   private readonly feedback: HTMLElement
   private readonly guidance: HTMLElement
@@ -27,8 +30,14 @@ export class MultiplayerHud {
         <strong data-name></strong><span data-score></span>
         <label>HP <meter data-health min="0" max="${GAME_CONFIG.combat.playerMaxHealth}" low="30" optimum="${GAME_CONFIG.combat.playerMaxHealth}"></meter></label>
         <label>Fuel <meter data-fuel min="0" max="${GAME_CONFIG.fuel.max}" low="25" optimum="${GAME_CONFIG.fuel.max}"></meter></label>
+        <span class="mp-pilot-power-up" data-power-up>
+          <span class="mp-pilot-power-up__label">Power-up</span>
+          <img data-power-up-icon alt="" hidden>
+          <span data-power-up-name>Empty</span>
+        </span>
+        <span class="mp-pilot-active-items" data-active-items hidden></span>
       </header>
-      <footer class="mp-pilot-footer"><span data-flight></span><span data-loadout></span><span data-guidance></span><span data-active-items hidden></span></footer>
+      <footer class="mp-pilot-footer"><span data-flight></span><span data-route-bonus></span><span data-guidance></span></footer>
       <p class="mp-pilot-status" data-status hidden></p>
       <p class="mp-pilot-feedback" data-feedback hidden></p>
     `
@@ -37,7 +46,10 @@ export class MultiplayerHud {
     this.health = this.element.querySelector('[data-health]')!
     this.fuel = this.element.querySelector('[data-fuel]')!
     this.details = this.element.querySelector('[data-flight]')!
-    this.loadout = this.element.querySelector('[data-loadout]')!
+    this.routeBonus = this.element.querySelector('[data-route-bonus]')!
+    this.powerUp = this.element.querySelector('[data-power-up]')!
+    this.powerUpIcon = this.element.querySelector('[data-power-up-icon]')!
+    this.powerUpName = this.element.querySelector('[data-power-up-name]')!
     this.status = this.element.querySelector('[data-status]')!
     this.feedback = this.element.querySelector('[data-feedback]')!
     this.guidance = this.element.querySelector('[data-guidance]')!
@@ -50,7 +62,13 @@ export class MultiplayerHud {
     this.health.value = state.health
     this.fuel.value = state.fuel
     this.details.textContent = `${state.ringsPassed} rings · ${formatElapsedTime(state.elapsedTime)} · ≈ ${Math.round(state.speed * 3.6)} km/h`
-    this.loadout.textContent = `${getRouteBonusDefinition(state.routeBonus)?.name ?? 'No route bonus'} · ${inventory?.name ?? 'Inventory empty'}`
+    this.routeBonus.textContent = getRouteBonusDefinition(state.routeBonus)?.name ?? 'No route bonus'
+    const name = inventory?.name ?? 'Empty'
+    if (this.powerUpName.textContent !== name) this.powerUpName.textContent = name
+    this.powerUp.classList.toggle('is-ready', inventory !== null)
+    this.powerUpIcon.hidden = inventory === null
+    if (inventory && this.powerUpIcon.getAttribute('src') !== inventory.icon) this.powerUpIcon.src = inventory.icon
+    else if (!inventory && this.powerUpIcon.hasAttribute('src')) this.powerUpIcon.removeAttribute('src')
     const message = state.lifecycle === 'game-over'
       ? `Finished · ${state.score.toLocaleString()} pts`
       : connected ? '' : 'Controller disconnected'

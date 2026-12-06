@@ -34,7 +34,6 @@ button:disabled { opacity: .55; }
 [data-fire] { min-height: 64px; background: #f9a05f; }
 [data-fire].is-held { background: #fff1c6; }
 [data-activate] { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; }
-[data-item-icon] { width: 22px; height: 22px; }
 .rotate-hint { display: none; }
 @media (orientation: portrait) {
   .rotate-hint { display: block; grid-column: 1 / -1; color: #bcd3da; }

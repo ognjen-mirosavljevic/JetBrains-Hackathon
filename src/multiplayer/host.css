@@ -31,6 +31,12 @@
 .mp-pilot-bar { top: 0; }
 .mp-pilot-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .mp-pilot-bar meter { width: clamp(25px, 5vw, 100px); }
+.mp-pilot-power-up, .mp-pilot-active-items { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 7px; border: 1px solid #8b9ea566; border-radius: 6px; background: #172a31; }
+.mp-pilot-power-up { margin-inline-start: auto; }
+.mp-pilot-power-up__label { color: #c2cfd2; font-size: .8em; }
+.mp-pilot-power-up.is-ready { border-color: #ffd093; color: #ffe0b2; font-weight: 750; }
+.mp-pilot-power-up img { width: clamp(16px, 2vw, 26px); aspect-ratio: 1; object-fit: contain; }
+.mp-pilot-active-items { color: #a6efd9; border-color: #66b49c; font-weight: 650; }
 .mp-pilot-footer { bottom: 0; justify-content: space-between; }
 .mp-pilot-footer [data-guidance].is-aligned { color: #9beeb1; }
 .mp-pilot-status, .mp-pilot-feedback { position: absolute; inset-inline: 0; text-align: center; margin: 0; padding: 8px; background: #0b151bdc; }

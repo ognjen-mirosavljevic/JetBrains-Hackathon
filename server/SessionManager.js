@@ -14,8 +14,9 @@ export class SessionManager {
   timer
   links
 
-  constructor(links) {
+  constructor(links, saveResult = () => {}) {
     this.links = links
+    this.saveResult = saveResult
     this.timer = setInterval(() => this.sweep(Date.now()), 100)
     this.timer.unref()
   }
@@ -218,6 +219,7 @@ export class SessionManager {
     const result = readResult(data)
     if (!player || !result || !['playing', 'completed'].includes(session.phase)) throw Error('Invalid player result.')
     if (player.status === 'finished') return {}
+    this.saveResult({ ...result, nickname: player.nickname, mode: 'multiplayer', resultKey: `multiplayer:${session.sessionId}:${player.slot}` })
     this.clearInput(session, player)
     player.status = 'finished'
     player.result = result

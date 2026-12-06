@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/socket.io': { target: `http://127.0.0.1:${process.env.PORT ?? 3000}`, ws: true },
       '/lan-check': { target: `http://127.0.0.1:${process.env.PORT ?? 3000}` },
+      '/api/leaderboard': { target: `http://127.0.0.1:${process.env.PORT ?? 3000}` },
     },
   },
   devtools: {

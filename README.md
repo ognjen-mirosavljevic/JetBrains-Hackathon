@@ -30,7 +30,9 @@ For development, build once with `npm run build` so the LAN server can serve the
 
 The Node server owns membership and routing. The host runs one animation loop and one WebGL context with four scissor viewports. Each pilot owns their own route, inventory, enemies, score, and resources. The four pilots use identical tuning and start together. Random enemy, route bonus, and pickup outcomes can differ. Rounds end on health or fuel exhaustion, as in singleplayer.
 
-Results rank by score, then shorter elapsed time, then pilot number. Multiplayer results are shown for the current session. The singleplayer leaderboard is stored in the host browser's IndexedDB.
+Multiplayer results rank by score, then shorter elapsed time, then pilot number. The main menu also shows a shared LAN top 10 with both Singleplayer and Multiplayer scores, ranked by score and then shorter elapsed time.
+
+The host creates `data/leaderboard.sqlite` automatically when you run `npm run server`. Copy that file with the server stopped to back up the scores. Set `LEADERBOARD_DB_PATH` before starting the server to use a different file. Restarting or resetting a session keeps the saved scores. A frontend-only Singleplayer run uses browser IndexedDB and shows a browser-only leaderboard. Existing browser scores are kept there and are not imported automatically into SQLite.
 
 Implementation verification used `npm test`, `npm run build`, and the desktop Chrome singleplayer menu-to-results smoke check after each of the seven stages. The browser smoke check exercises steering, mouse aim/fire, fuel exhaustion, nickname save, results, and restart. The automated suite covers route bonuses, inventory effects, and other singleplayer mechanics.
 

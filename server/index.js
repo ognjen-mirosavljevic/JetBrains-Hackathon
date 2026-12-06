@@ -3,7 +3,10 @@ import { networkInterfaces } from 'node:os'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import express from 'express'
 import { Server } from 'socket.io'
+import { normalizeNickname } from '../src/shared/Nickname.ts'
+import { LeaderboardDatabase } from './LeaderboardDatabase.js'
 import { SessionManager } from './SessionManager.js'
+import { isRecord, readResult } from './protocol.js'
 
 const isLoopback = (hostname) => /^localhost\.?$/i.test(hostname) || /^127\./.test(hostname) || hostname === '[::1]'
 const isLocalOnly = (hostname) => isLoopback(hostname) || hostname === '0.0.0.0'
@@ -46,10 +49,30 @@ function parsePublicUrl(value) {
   return url
 }
 
-export function createLanServer({ publicUrl = process.env.MULTIPLAYER_PUBLIC_URL } = {}) {
+export function createLanServer({ publicUrl = process.env.MULTIPLAYER_PUBLIC_URL, databasePath = ':memory:' } = {}) {
   const explicit = parsePublicUrl(publicUrl)
+  const leaderboard = new LeaderboardDatabase(databasePath)
   const app = express()
   app.disable('x-powered-by')
+  app.get('/api/leaderboard', (_request, response) => {
+    response.set('Cache-Control', 'no-store').json(leaderboard.getTopEntries())
+  })
+  app.post('/api/leaderboard', express.json({ limit: '2kb' }), (request, response) => {
+    const body = request.body
+    const nickname = isRecord(body) && typeof body.nickname === 'string' ? normalizeNickname(body.nickname) : ''
+    const result = nickname && readResult(body)
+    if (!result || typeof body.resultId !== 'string' || !/^[a-f0-9]{32}$/.test(body.resultId) || body.mode !== undefined) {
+      response.status(400).json({ error: 'Invalid Singleplayer result.' })
+      return
+    }
+    leaderboard.save({ ...result, nickname, mode: 'singleplayer', resultKey: `singleplayer:${body.resultId}` })
+    response.status(204).end()
+  })
+  app.use('/api/leaderboard', (error, _request, response, _next) => {
+    const status = [400, 413].includes(error.status) ? error.status : 500
+    if (status === 500) console.error('Leaderboard request failed:', error)
+    response.status(status).json({ error: status === 500 ? 'Leaderboard storage is unavailable.' : 'Invalid request body.' })
+  })
   app.get('/lan-check', (_request, response) => {
     response.set('Cache-Control', 'no-store').send(`<!doctype html>
       <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -85,13 +108,20 @@ export function createLanServer({ publicUrl = process.env.MULTIPLAYER_PUBLIC_URL
     const listener = http.address()
     if (!listener || typeof listener === 'string') throw Error('The LAN server is not listening on a TCP port.')
     return buildJoinOptions(lanInterfaces(), listener.port, sessionId, explicit?.origin)
-  })
+  }, (result) => leaderboard.save(result))
   io.on('connection', (socket) => manager.bind(socket))
-  return { http, io, close: async () => { manager.dispose(); await io.close() } }
+  let closing
+  const close = () => closing ??= (async () => {
+    manager.dispose()
+    await io.close()
+    leaderboard.close()
+  })()
+  return { http, io, close }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { http, close } = createLanServer()
+  const databasePath = process.env.LEADERBOARD_DB_PATH ?? fileURLToPath(new URL('../data/leaderboard.sqlite', import.meta.url))
+  const { http, close } = createLanServer({ databasePath })
   const port = Number(process.env.PORT ?? 3000)
   http.once('error', (error) => {
     console.error(error.code === 'EADDRINUSE'

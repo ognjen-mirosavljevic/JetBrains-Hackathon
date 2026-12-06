@@ -21,7 +21,7 @@ root.innerHTML = `
     <p class="rotate-hint">Rotate to landscape for more room.</p>
     <div data-joystick class="joystick" aria-label="Steering joystick"><span data-thumb></span></div>
     <div class="actions">
-      <button data-activate type="button" disabled><img data-item-icon alt="" hidden><span data-item>Inventory empty</span></button>
+      <button data-activate type="button" disabled>Activate</button>
       <button data-fire type="button">Hold to fire</button>
     </div>
   </section>
@@ -47,8 +47,6 @@ const joystick = element('[data-joystick]')
 const thumb = element('[data-thumb]')
 const fire = element<HTMLButtonElement>('[data-fire]')
 const activate = element<HTMLButtonElement>('[data-activate]')
-const itemIcon = element<HTMLImageElement>('[data-item-icon]')
-const itemName = element('[data-item]')
 
 const sessionId = new URLSearchParams(location.search).get('session')
 const storageKey = `debug-the-sky:controller:${sessionId}`
@@ -61,7 +59,7 @@ try { reconnectToken = sessionStorage.getItem(storageKey) ?? undefined } catch {
 let player: JoinedSession['player'] | undefined
 let lobby: Lobby | undefined
 let offset = 0
-let inventory: PlayerPresentation['inventory'] = null
+let canActivate = false
 let inputSequence = 0
 let activationSequence = 0
 let joinAttempt = 0
@@ -77,15 +75,8 @@ function isPlayable(): boolean {
 }
 
 function updateInventory(next: PlayerPresentation['inventory']): void {
-  const changed = inventory?.name !== next?.name || inventory?.icon !== next?.icon
-  inventory = next
-  if (changed) {
-    itemName.textContent = next?.name ?? 'Inventory empty'
-    itemIcon.hidden = !next
-    if (next) itemIcon.src = next.icon
-    else itemIcon.removeAttribute('src')
-  }
-  activate.disabled = !next || !isPlayable()
+  canActivate = next !== null
+  activate.disabled = !canActivate || !isPlayable()
 }
 
 function updateThumb(): void {
@@ -135,7 +126,8 @@ function updateLobby(next: Lobby): void {
       return row
     }))
   }
-  updateInventory(playing ? inventory : null)
+  if (playing) activate.disabled = !canActivate || !isPlayable()
+  else updateInventory(null)
   renderStatus()
 }
 
@@ -266,7 +258,7 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const
   }, listener)
 }
 activate.addEventListener('click', () => {
-  if (!isPlayable() || !inventory) return
+  if (!isPlayable() || !canActivate) return
   socket.emit('controller:activate', ++activationSequence)
 }, listener)
 controls.addEventListener('contextmenu', (event) => event.preventDefault(), listener)

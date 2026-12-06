@@ -1,7 +1,8 @@
 import './style.css'
 import { GAME_CONFIG } from './config/GameConfig.ts'
 import { Game } from './core/Game.ts'
-import { formatElapsedTime, LeaderboardStore, normalizeNickname } from './gameplay/LeaderboardStore.ts'
+import { formatElapsedTime, normalizeNickname } from './gameplay/LeaderboardStore.ts'
+import { SharedLeaderboard } from './gameplay/SharedLeaderboard.ts'
 import type { RouteBonusDefinition } from './gameplay/RouteBonus.ts'
 import {
   BREAKPOINT_POWER_UP,
@@ -120,7 +121,7 @@ app.innerHTML = `
           </section>
           <section class="leaderboard" aria-labelledby="leaderboard-title">
             <div class="leaderboard__tools">
-              <span class="leaderboard__local"><i aria-hidden="true"></i> Local top 10</span>
+              <span class="leaderboard__local"><i aria-hidden="true"></i> <span data-leaderboard-source>Top 10</span></span>
               <button class="instructions-trigger" type="button" data-open-instructions aria-haspopup="dialog">
                 <span aria-hidden="true">?</span> Instructions
               </button>
@@ -197,7 +198,7 @@ app.innerHTML = `
       <div class="screen-card result-card">
         <span class="screen-eyebrow">Flight saved</span>
         <h2 id="results-title">Nice flying, <span data-result-nickname></span></h2>
-        <p>Your result is saved on this device.</p>
+        <p data-result-storage></p>
         <dl class="result-stats">
           <div><dt>Time</dt><dd data-result-time>00:00.00</dd></div>
           <div><dt>Score</dt><dd data-result-score>0</dd></div>
@@ -324,8 +325,11 @@ const leaderboardBody = app.querySelector<HTMLTableSectionElement>('[data-leader
 if (!leaderboardBody) throw new Error('Missing leaderboard table body')
 const leaderboardStatus = app.querySelector<HTMLElement>('[data-leaderboard-status]')
 if (!leaderboardStatus) throw new Error('Missing leaderboard status')
-const leaderboardStore = new LeaderboardStore()
-let pendingResult: { score: number; elapsedTime: number } | null = null
+const leaderboardSource = app.querySelector<HTMLElement>('[data-leaderboard-source]')!
+const resultStorage = app.querySelector<HTMLElement>('[data-result-storage]')!
+const leaderboardStore = new SharedLeaderboard()
+let pendingResult: { score: number; elapsedTime: number; id: string } | null = null
+let leaderboardRevision = 0
 let powerUpHintTimeout: number | undefined
 let routeBonusFeedbackTimeout: number | undefined
 
@@ -438,16 +442,19 @@ const handleMenuEscape = (event: KeyboardEvent): void => {
 }
 
 const refreshLeaderboard = async (): Promise<void> => {
+  const revision = ++leaderboardRevision
   leaderboardBody.replaceChildren()
   leaderboardStatus.textContent = 'Loading saved results…'
   try {
-    const entries = await leaderboardStore.getTopEntries(10)
+    const { entries, shared } = await leaderboardStore.getTopEntries()
+    if (revision !== leaderboardRevision) return
+    leaderboardSource.textContent = shared ? 'LAN top 10' : 'Browser top 10'
     if (entries.length === 0) {
       leaderboardStatus.textContent = 'No flights recorded yet. Be the first pilot on the board.'
       return
     }
 
-    leaderboardStatus.textContent = 'Best scores saved in this browser.'
+    leaderboardStatus.textContent = shared ? 'Singleplayer and Multiplayer scores saved on the host.' : 'Best scores saved in this browser.'
     entries.forEach((entry, index) => {
       const row = document.createElement('tr')
       const rankCell = document.createElement('td')
@@ -456,12 +463,20 @@ const refreshLeaderboard = async (): Promise<void> => {
       const scoreCell = document.createElement('td')
       rankCell.textContent = String(index + 1).padStart(2, '0')
       nicknameCell.textContent = entry.nickname
+      if ('mode' in entry) {
+        const mode = document.createElement('small')
+        mode.className = 'leaderboard__mode'
+        mode.textContent = entry.mode === 'multiplayer' ? 'MP' : 'SP'
+        mode.title = entry.mode === 'multiplayer' ? 'Multiplayer' : 'Singleplayer'
+        nicknameCell.append(' ', mode)
+      }
       timeCell.textContent = formatElapsedTime(entry.elapsedTime)
       scoreCell.textContent = entry.score.toLocaleString()
       row.append(rankCell, nicknameCell, timeCell, scoreCell)
       leaderboardBody.append(row)
     })
   } catch (error) {
+    if (revision !== leaderboardRevision) return
     leaderboardStatus.textContent = error instanceof Error
       ? `Leaderboard unavailable: ${error.message}`
       : 'Leaderboard storage is unavailable in this browser.'
@@ -511,7 +526,8 @@ const createSingleplayer = () => new Game(viewport, (count, scoreAdded) => {
     : reason === 'health'
       ? 'The aircraft was destroyed in combat.'
       : 'Flight complete.'
-  pendingResult = { score, elapsedTime }
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+  pendingResult = { score, elapsedTime, id }
   nicknameInput.value = ''
   nicknameError.hidden = true
   showScreen('nickname')
@@ -540,6 +556,7 @@ const openMultiplayer = async (): Promise<void> => {
       game.start()
       showScreen('menu')
       openModeButton.focus()
+      void refreshLeaderboard()
     })
   } catch (error) {
     console.error('Unable to open multiplayer', error)
@@ -567,7 +584,8 @@ const submitResult = async (event: SubmitEvent): Promise<void> => {
   saveResultButton.disabled = true
   nicknameError.hidden = true
   try {
-    await leaderboardStore.saveResult(nickname, pendingResult.elapsedTime, pendingResult.score)
+    const shared = await leaderboardStore.saveResult(nickname, pendingResult.elapsedTime, pendingResult.score, pendingResult.id)
+    resultStorage.textContent = shared ? 'Your result is saved on the host leaderboard.' : 'Your result is saved in this browser.'
     resultNickname.textContent = nickname
     resultTime.textContent = formatElapsedTime(pendingResult.elapsedTime)
     resultScore.textContent = pendingResult.score.toLocaleString()

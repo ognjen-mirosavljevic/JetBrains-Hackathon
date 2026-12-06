@@ -17,7 +17,7 @@ async function fixture(t) {
     sockets.forEach((socket) => socket.disconnect())
     await server.close()
   })
-  return async () => {
+  const connect = async () => {
     const socket = io(url, { forceNew: true, reconnection: false, transports: ['websocket'] })
     sockets.push(socket)
     await new Promise((resolve, reject) => {
@@ -26,6 +26,7 @@ async function fixture(t) {
     })
     return socket
   }
+  return Object.assign(connect, { url })
 }
 
 const emit = (socket, event, ...args) => socket.timeout(2500).emitWithAck(event, ...args)
@@ -203,4 +204,9 @@ test('four controllers start together; authenticated input, release, activation 
   const results = await completed
   assert.deepEqual(rankResults(results.players).map(({ slot, score }) => [slot, score]), [[4, 200], [1, 100], [2, 100], [3, 100]])
   data(await emit(host, 'host:cancel', { hostToken }))
+  const response = await fetch(connect.url + '/api/leaderboard')
+  assert.equal(response.status, 200)
+  assert.deepEqual((await response.json()).map(({ score, elapsedTime, mode }) => [score, elapsedTime, mode]), [
+    [200, 12, 'multiplayer'], [100, 8, 'multiplayer'], [100, 10, 'multiplayer'], [100, 10, 'multiplayer'],
+  ])
 })

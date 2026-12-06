@@ -16,9 +16,13 @@ import type { GameSystem } from '../shared/GameSystem.ts'
 import { Enemy } from './Enemy.ts'
 import { Projectile } from './Projectile.ts'
 
+const PREVIEW_FIRE_RANGE = 115
+const PREVIEW_SHOT_INTERVAL = 0.36
+
 export class CombatSystem implements GameSystem {
   private readonly canvas?: HTMLCanvasElement
   private readonly remoteFire?: FireInputSource
+  private readonly aimAtEnemies: boolean
   private readonly onStatusChange: (score: number, health: number) => void
   private readonly crosshair?: HTMLDivElement
   private readonly targetStatus?: HTMLDivElement
@@ -55,8 +59,9 @@ export class CombatSystem implements GameSystem {
   private isFiring = false
   private disposed = false
 
-  constructor(source: HTMLCanvasElement | { input: FireInputSource; feedbackRoot?: HTMLElement }, onStatusChange: (score: number, health: number) => void = () => {}) {
+  constructor(source: HTMLCanvasElement | { input: FireInputSource; feedbackRoot?: HTMLElement; aimAtEnemies?: boolean }, onStatusChange: (score: number, health: number) => void = () => {}) {
     this.onStatusChange = onStatusChange
+    this.aimAtEnemies = 'input' in source && source.aimAtEnemies === true
     this.enemyBodyGeometry.rotateX(Math.PI / 2)
     if ('input' in source) {
       this.remoteFire = source.input
@@ -225,7 +230,9 @@ export class CombatSystem implements GameSystem {
     if (!context || context.state.lifecycle !== 'playing') return
     this.updateAimLock()
     this.shotOrigin.copy(context.playerWorldPosition).addScaledVector(context.playerForwardDirection, 1.55)
-    if (!this.aimRaycaster) {
+    if (this.aimAtEnemies) {
+      if (!this.setPreviewAimPoint(context)) return
+    } else if (!this.aimRaycaster) {
       this.aimPoint.copy(this.shotOrigin).add(context.playerForwardDirection)
     } else if (this.lockedEnemy && this.enemies.includes(this.lockedEnemy)) {
       this.shotDirection.subVectors(this.lockedEnemy.object.position, this.shotOrigin).normalize()
@@ -246,8 +253,28 @@ export class CombatSystem implements GameSystem {
       GAME_CONFIG.combat.playerProjectileLifetime,
     ))
     context.scene.add(this.projectiles[this.projectiles.length - 1]!.mesh)
-    this.fireCooldown = 1 / GAME_CONFIG.combat.playerFireRate
+    this.fireCooldown = this.aimAtEnemies ? PREVIEW_SHOT_INTERVAL : 1 / GAME_CONFIG.combat.playerFireRate
     context.events.emit('player-fired', undefined)
+  }
+
+  private setPreviewAimPoint(context: GameContext): boolean {
+    context.camera.updateMatrixWorld()
+    let target: Enemy | undefined
+    let nearest = PREVIEW_FIRE_RANGE ** 2
+    for (const enemy of this.enemies) {
+      if (enemy.distance - context.flightProgress < 6) continue
+      const position = enemy.object.position
+      const distanceSquared = position.distanceToSquared(this.shotOrigin)
+      if (distanceSquared >= nearest) continue
+      const screen = this.aimTargetDelta.copy(position).project(context.camera)
+      if (screen.z < -1 || screen.z > 1 || Math.abs(screen.x) > 0.86 || Math.abs(screen.y) > 0.78) continue
+      target = enemy
+      nearest = distanceSquared
+    }
+    if (!target) return false
+    if (context.areEnemiesFrozen()) this.aimPoint.copy(target.object.position)
+    else target.predictPosition(context.state.elapsedTime + Math.sqrt(nearest) / GAME_CONFIG.combat.playerProjectileSpeed, this.aimPoint)
+    return true
   }
 
   private fireAutoAimShot(): void {

@@ -1,61 +1,54 @@
 import { Vector2 } from 'three'
 import { GAME_CONFIG } from '../config/GameConfig.ts'
-import { Game } from './Game.ts'
-import type { FireInputSource, PlayerInputSource } from './GameAdapters.ts'
+import type { PowerUpDefinition } from '../gameplay/PowerUpInventory.ts'
+import type { GameState } from '../shared/GameState.ts'
+import type { Game } from './Game.ts'
+import type { ExternalGameOptions, FireInputSource, PlayerInputSource } from './GameAdapters.ts'
 import { GameLoop } from './GameLoop.ts'
 import { Renderer } from './Renderer.ts'
 
-const IDLE_DELAY_MS = 18_000
+const IDLE_DELAY_MS = 15_000
 const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'] as const
 
-class PreviewPilot implements PlayerInputSource, FireInputSource {
+export class PreviewPilot implements PlayerInputSource, FireInputSource {
   readonly movement = new Vector2()
-  private nextManeuver = 0.65
-  private nextBurst = 0.9
-  private firingUntil = 0
+  private item: PowerUpDefinition | null = null
   private activationAt = 0
   private activate = false
-  private elapsed = 0
 
-  update(elapsed: number, hasItem: boolean): void {
-    this.elapsed = elapsed
-    if (elapsed >= this.nextManeuver) {
-      this.nextManeuver = elapsed + 0.45 + Math.random() * 0.8
-      // Mix holds with imprecise corrections so the demonstration misses some rings.
-      this.movement.set(
-        Math.random() < 0.32 ? 0 : (Math.random() - 0.5) * 1.65,
-        Math.random() < 0.6 ? 0 : (Math.random() - 0.53) * 1.1,
-      ).clampLength(0, 1)
+  update(movement: Vector2, { elapsedTime: elapsed, health, fuel }: Readonly<GameState>, item: PowerUpDefinition | null): void {
+    this.movement.copy(movement)
+    if (item !== this.item) {
+      this.item = item
+      this.activationAt = elapsed + 0.55
     }
-    if (elapsed >= this.nextBurst) {
-      this.firingUntil = elapsed + 0.4 + Math.random() * 0.9
-      this.nextBurst = this.firingUntil + 0.45 + Math.random() * 1.3
-    }
-    if (hasItem && this.activationAt === 0) this.activationAt = elapsed + 0.8 + Math.random() * 1.8
-    if (!hasItem) this.activationAt = 0
-    this.activate = hasItem && elapsed >= this.activationAt
+    const useful = item?.id !== 'quick-fix'
+      || health <= GAME_CONFIG.combat.playerMaxHealth - 12
+      || fuel <= GAME_CONFIG.fuel.max - 12
+    this.activate = Boolean(item?.shortcut) && elapsed >= this.activationAt && useful
   }
 
-  isHeld(): boolean { return this.elapsed < this.firingUntil }
+  // The demo combat system only fires when it has an on-screen target.
+  isHeld(): boolean { return true }
 
-  consumePowerUpActivation(): string | null {
-    const activate = this.activate
+  consumePowerUpActivation(): boolean {
+    if (!this.activate || !this.item) return false
+    this.item = null
     this.activate = false
-    return activate ? 'Space' : null
+    return true
   }
 
   reset(): void {
     this.movement.set(0, 0)
-    this.nextManeuver = 0.65
-    this.nextBurst = 0.9
-    this.firingUntil = this.elapsed = this.activationAt = 0
+    this.item = null
+    this.activationAt = 0
     this.activate = false
   }
 }
 
 export class IdlePreview {
   private readonly viewport: HTMLElement
-  private readonly status: HTMLElement
+  private readonly createGame: (options: ExternalGameOptions) => Game
   private readonly canStart: () => boolean
   private readonly enter: () => void
   private readonly leave: () => void
@@ -66,9 +59,9 @@ export class IdlePreview {
   private renderer?: Renderer
   private lastActivity = performance.now()
 
-  constructor(viewport: HTMLElement, status: HTMLElement, canStart: () => boolean, enter: () => void, leave: () => void) {
+  constructor(viewport: HTMLElement, createGame: (options: ExternalGameOptions) => Game, canStart: () => boolean, enter: () => void, leave: () => void) {
     this.viewport = viewport
-    this.status = status
+    this.createGame = createGame
     this.canStart = canStart
     this.enter = enter
     this.leave = leave
@@ -104,10 +97,13 @@ export class IdlePreview {
     this.enter()
     try {
       this.renderer = new Renderer(this.viewport)
-      this.game = new Game(this.viewport, undefined, undefined, undefined, undefined, undefined,
-        undefined, undefined, undefined, undefined, undefined, undefined,
-        { input: this.input, renderView: this.renderer, feedbackRoot: this.viewport, sound: false },
-      )
+      this.game = this.createGame({
+        input: this.input,
+        renderView: this.renderer,
+        feedbackRoot: this.viewport,
+        sound: false,
+        aimAtEnemies: true,
+      })
       this.game.reset()
       this.frame(0)
       this.loop.start()
@@ -123,13 +119,10 @@ export class IdlePreview {
     const game = this.game
     if (!game) return
     const before = game.getSnapshot()
-    this.input.update(before.elapsedTime, Boolean(game.getStoredPowerUp()?.shortcut))
+    this.input.update(game.getPreviewMovement(), before, game.getStoredPowerUp())
     game.step(deltaTime)
     if (!game.isPlaying() || before.elapsedTime + deltaTime >= GAME_CONFIG.round.durationSeconds) game.reset()
     game.render()
-    const { score, ringsPassed, health, fuel } = game.getSnapshot()
-    const status = `${score.toLocaleString()} pts · ${ringsPassed} rings · ${Math.ceil(health)} HP · ${Math.ceil(fuel)}% fuel`
-    if (this.status.textContent !== status) this.status.textContent = status
   }
 
   private stop(): void {

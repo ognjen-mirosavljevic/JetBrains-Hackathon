@@ -1,6 +1,7 @@
 import './style.css'
 import { GAME_CONFIG } from './config/GameConfig.ts'
 import { Game } from './core/Game.ts'
+import type { ExternalGameOptions } from './core/GameAdapters.ts'
 import { IdlePreview } from './core/IdlePreview.ts'
 import { formatElapsedTime, normalizeNickname } from './gameplay/LeaderboardStore.ts'
 import { SharedLeaderboard } from './gameplay/SharedLeaderboard.ts'
@@ -39,11 +40,7 @@ const homeScoringCards = [
 
 app.innerHTML = `
   <main class="game-shell" data-screen="menu" aria-label="Canyon Run">
-    <aside class="idle-preview-banner" aria-label="Gameplay preview">
-      <strong>Demo flight</strong>
-      <span data-preview-status></span>
-      <span class="idle-preview-banner__hint">Move the mouse or press any key to play</span>
-    </aside>
+    <h1 class="idle-preview-title">PREVIEW</h1>
     <div class="game-viewport" data-game-viewport></div>
     <div class="game-vignette" aria-hidden="true"></div>
     <header class="game-brand">
@@ -491,7 +488,7 @@ const refreshLeaderboard = async (): Promise<void> => {
 
 let previousRingsPassed = 0
 let indicatorTimeout: number | undefined
-const createSingleplayer = () => new Game(viewport, (count, scoreAdded) => {
+const createLocalGame = (external?: ExternalGameOptions) => new Game(viewport, (count, scoreAdded) => {
   ringsPassed.textContent = String(count)
   const bonus = count - previousRingsPassed
   previousRingsPassed = count
@@ -527,6 +524,7 @@ const createSingleplayer = () => new Game(viewport, (count, scoreAdded) => {
   fuelTrack.setAttribute('aria-valuenow', String(displayFuel))
   fuelTrack.classList.toggle('is-critical', fuel <= 25)
 }, (reason, score, elapsedTime) => {
+  if (external) return
   gameOverMessage.textContent = reason === 'fuel'
     ? 'Fuel exhausted. The aircraft has crashed.'
     : reason === 'health'
@@ -543,8 +541,10 @@ const createSingleplayer = () => new Game(viewport, (count, scoreAdded) => {
   speedDisplay.textContent = `≈ ${Math.round(speed * 3.6)} km/h`
   const percentPerSecond = (fuelDrainPerSecond / GAME_CONFIG.fuel.max) * 100
   fuelDrainDisplay.textContent = `${percentPerSecond.toFixed(1)}%/s`
-}, updatePowerUpInventory, updateActivePowerUpTimers, updateRouteBonus, flashRouteBonusFeedback)
-let game = createSingleplayer()
+}, (powerUp, justPickedUp) => {
+  updatePowerUpInventory(powerUp, !external && justPickedUp)
+}, updateActivePowerUpTimers, updateRouteBonus, flashRouteBonusFeedback, external)
+let game = createLocalGame()
 let hostLobby: import('./multiplayer/HostLobby.ts').HostLobby | undefined
 let pageDisposed = false
 const multiplayerButton = app.querySelector<HTMLButtonElement>('[data-multiplayer]')!
@@ -558,7 +558,7 @@ const openMultiplayer = async (): Promise<void> => {
     hostLobby = new HostLobby(app, () => {
       hostLobby = undefined
       gameShell.hidden = false
-      game = createSingleplayer()
+      game = createLocalGame()
       game.start()
       showScreen('menu')
       openModeButton.focus()
@@ -622,15 +622,15 @@ document.addEventListener('keydown', handleMenuEscape)
 game.start()
 const preview = new IdlePreview(
   viewport,
-  gameShell.querySelector<HTMLElement>('[data-preview-status]')!,
-  () => gameShell.dataset.screen === 'menu' && !gameShell.hidden && !multiplayerButton.disabled,
+  createLocalGame,
+  () => gameShell.dataset.screen === 'menu' && !mainMenu.hidden && !gameShell.hidden && !multiplayerButton.disabled,
   () => {
     game.dispose()
     showScreen('preview')
   },
   () => {
     showScreen('menu')
-    game = createSingleplayer()
+    game = createLocalGame()
     game.start()
   },
 )

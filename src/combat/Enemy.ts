@@ -52,10 +52,7 @@ export class Enemy {
 
   update(path: FlightPath, elapsedTime: number, deltaTime: number, playerPosition: Vector3, inAttackRange = false): void {
     path.sample(this.distance, this.frame)
-    const weave = Math.sin(elapsedTime * 1.9 + this.phase)
-    this.object.position.copy(this.frame.position)
-      .addScaledVector(this.frame.right, this.horizontalOffset + weave * 1.8)
-      .addScaledVector(this.frame.up, GAME_CONFIG.flight.playerBaseHeight + this.verticalOffset + weave * 0.55)
+    this.predictPosition(elapsedTime, this.object.position)
     this.object.lookAt(playerPosition)
     if (inAttackRange) {
       if (!this.hasEnteredAttackRange) {
@@ -68,6 +65,13 @@ export class Enemy {
     this.hitFlash = Math.max(0, this.hitFlash - deltaTime)
     this.material.emissive.setHex(this.hitFlash > 0 ? 0xffc7a6 : this.healthColor)
     this.material.emissiveIntensity = this.hitFlash > 0 ? 2.4 : 0.45
+  }
+
+  predictPosition(elapsedTime: number, target: Vector3): Vector3 {
+    const weave = Math.sin(elapsedTime * 1.9 + this.phase)
+    return target.copy(this.frame.position)
+      .addScaledVector(this.frame.right, this.horizontalOffset + weave * 1.8)
+      .addScaledVector(this.frame.up, GAME_CONFIG.flight.playerBaseHeight + this.verticalOffset + weave * 0.55)
   }
 
   receiveHit(): boolean {

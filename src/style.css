@@ -349,34 +349,37 @@ html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .controls-hint__bonus { color: #ffd699; border-left: 1px solid #ffffff35; padding-left: 12px; }
 .controls-hint__combat { color: #9defff; }
 
-.game-shell:not([data-screen="playing"]) .combat-hud,
-.game-shell:not([data-screen="playing"]) .flight-status,
-.game-shell:not([data-screen="playing"]) .power-up-slot,
-.game-shell:not([data-screen="playing"]) .route-bonus-hud,
+.game-shell:not([data-screen="playing"], [data-screen="preview"]) .combat-hud,
+.game-shell:not([data-screen="playing"], [data-screen="preview"]) .flight-status,
+.game-shell:not([data-screen="playing"], [data-screen="preview"]) .power-up-slot,
+.game-shell:not([data-screen="playing"], [data-screen="preview"]) .route-bonus-hud,
 .game-shell:not([data-screen="playing"]) .power-up-pickup-hint,
 .game-shell:not([data-screen="playing"]) .controls-hint { display: none; }
 
-.idle-preview-banner {
+.idle-preview-title {
   display: none;
   position: absolute;
   z-index: 5;
-  top: clamp(14px, 3vw, 36px);
+  top: var(--preview-title-top);
   left: 50%;
+  margin: 0;
   transform: translateX(-50%);
-  width: max-content;
-  max-width: calc(100% - 24px);
-  padding: 10px 16px;
-  border: 1px solid #ffcc8277;
-  border-radius: 12px;
-  background: #101c29e8;
-  color: #fff9ed;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+  color: #ffda9e;
+  font-size: var(--preview-title-size);
+  font-weight: 900;
+  letter-spacing: .12em;
+  line-height: 1;
+  text-shadow: 0 2px 18px #170a1e;
   pointer-events: none;
 }
-.game-shell[data-screen="preview"] .idle-preview-banner { display: grid; justify-items: center; gap: 4px; }
-.idle-preview-banner strong { color: #ffcc82; text-transform: uppercase; letter-spacing: .12em; }
-.idle-preview-banner__hint { color: #cbdbe0; font-size: .8em; }
+.game-shell[data-screen="preview"] {
+  --preview-title-top: clamp(14px, 3vw, 36px);
+  --preview-title-size: clamp(30px, 5vw, 64px);
+}
+.game-shell[data-screen="preview"] .idle-preview-title { display: block; }
+.game-shell[data-screen="preview"] .power-up-slot__active {
+  top: calc(var(--preview-title-top) + var(--preview-title-size) + 12px);
+}
 
 .screen-overlay {
   position: absolute;

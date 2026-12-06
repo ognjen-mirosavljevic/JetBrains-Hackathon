@@ -22,4 +22,5 @@ export interface ExternalGameOptions {
   readonly renderView: GameRenderView
   readonly feedbackRoot?: HTMLElement
   readonly sound?: boolean
+  readonly aimAtEnemies?: boolean
 }

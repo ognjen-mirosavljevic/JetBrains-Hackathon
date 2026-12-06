@@ -133,7 +133,9 @@ export class Game {
       if (drop) this.environment.spawnPowerUp(position, distance, drop.id)
     })
     this.combat = new CombatSystem(
-      external ? { input: external.input, feedbackRoot: external.feedbackRoot } : localRenderer!.instance.domElement,
+      external
+        ? { input: external.input, feedbackRoot: external.feedbackRoot, aimAtEnemies: external.aimAtEnemies }
+        : localRenderer!.instance.domElement,
       this.onCombatStatus,
     )
     this.fuelSystem = new FuelSystem(
@@ -257,6 +259,12 @@ export class Game {
   getSnapshot(): Readonly<GameState> { return { ...this.state } }
 
   getStoredPowerUp(): PowerUpDefinition | null { return this.powerUpInventory.current }
+
+  getPreviewMovement() {
+    return this.environment.getPreviewMovement(
+      this.flightProgressValue, this.player.worldPosition, this.state.speed, this.state.fuel,
+    )
+  }
 
   isPlaying(): boolean { return !this.disposed && this.state.lifecycle === 'playing' }
 

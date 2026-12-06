@@ -9,6 +9,8 @@ import { BranchingFlightPath, createFlightPathFrame, forkSpread, type FlightPath
 const HORIZONTAL_OFFSETS = [0, -7, 4, 10, -3, -10, 2, 8]
 const VERTICAL_OFFSETS = [0, 2.4, -2.5, 4.2, 1.2, -2.5, 4.4, 0.5]
 const RING_CLEARANCE = GAME_CONFIG.environment.ringRadius
+const PREVIEW_PICKUP_LOOKAHEAD = 88
+const PREVIEW_STEERING_GAIN = 0.48
 const QUESTION_MARK = ['00100', '00000', '00100', '00010', '00001', '10001', '01110']
 const ROUTE_BONUS_POSITIONS: Record<RoutePosition, number> = { left: -1, middle: 0, right: 1 }
 const ROUTE_BONUS_FONT: Record<string, readonly string[]> = {
@@ -406,11 +408,7 @@ export class Environment {
     this.crossing.copy(playerPosition).sub(this.playerFrame.position)
     const playerHorizontal = this.crossing.dot(this.playerFrame.right)
     const playerVertical = this.crossing.dot(this.playerFrame.up) - GAME_CONFIG.flight.playerBaseHeight
-    let targetRing: BonusRing | undefined
-    for (const ring of this.rings) {
-      if (!ring.mesh.visible || ring.passed || ring.distance < progress) continue
-      if (!targetRing || ring.distance < targetRing.distance) targetRing = ring
-    }
+    const targetRing = this.findUpcomingRing(progress)
     if (!targetRing) return this.autopilotMovement.set(0, 0)
 
     this.path.sample(targetRing.distance, this.frame)
@@ -422,6 +420,55 @@ export class Environment {
       MathUtils.clamp((targetHorizontal - playerHorizontal) * gain, -1, 1),
       MathUtils.clamp((targetVertical - playerVertical) * gain, -1, 1),
     )
+  }
+
+  getPreviewMovement(progress: number, position: Vector3, speed: number, fuel: number): Vector2 {
+    if (!(this.path instanceof BranchingFlightPath)) return this.getAutopilotMovement(progress, position)
+
+    const ring = this.findUpcomingRing(progress)
+    let target = ring?.mesh.position
+    let targetDistance = target ? Math.max(progress, -target.z) : progress + PREVIEW_PICKUP_LOOKAHEAD
+    this.path.sample(progress, this.playerFrame)
+    const offset = position.x - this.playerFrame.position.x
+    const { playerBaseHeight, horizontalMovementLimit, minimumVerticalMovementOffset, maximumVerticalMovementOffset } = GAME_CONFIG.flight
+    const lateralSpeed = GAME_CONFIG.player.movementSpeed * speed / GAME_CONFIG.flight.forwardSpeed
+
+    // Catch a reachable pickup on the way to the next ring, or conserve fuel when running low.
+    if (fuel > 25) {
+      for (const pickup of this.powerUpPickups) {
+        if (!pickup.active) continue
+        const pickupPosition = pickup.mesh.position
+        const distance = -pickupPosition.z
+        if (distance < progress || distance >= targetDistance || distance - progress > PREVIEW_PICKUP_LOOKAHEAD) continue
+
+        this.path.sample(distance, this.frame)
+        const pickupOffset = pickupPosition.x - this.frame.position.x
+        const pickupHeight = pickupPosition.y - playerBaseHeight
+        if (Math.abs(pickupOffset) > horizontalMovementLimit
+          || pickupHeight < minimumVerticalMovementOffset || pickupHeight > maximumVerticalMovementOffset) continue
+        const time = (distance - progress) / Math.max(speed, 1)
+        const reach = lateralSpeed * Math.max(0, time - 0.10) + GAME_CONFIG.environment.powerUpPickupRadius * 0.65
+        if (Math.hypot(pickupOffset - offset, pickupPosition.y - position.y) > reach) continue
+        target = pickupPosition
+        targetDistance = distance
+      }
+    }
+
+    this.path.sample(target ? targetDistance : progress, this.frame)
+    const targetOffset = target ? target.x - this.frame.position.x : 0
+    return this.autopilotMovement.set(
+      (targetOffset - offset) * PREVIEW_STEERING_GAIN,
+      ((target?.y ?? playerBaseHeight) - position.y) * PREVIEW_STEERING_GAIN,
+    ).clampLength(0, 1)
+  }
+
+  private findUpcomingRing(progress: number): BonusRing | undefined {
+    let target: BonusRing | undefined
+    for (const ring of this.rings) {
+      if (!ring.mesh.visible || ring.passed || ring.distance < progress) continue
+      if (!target || ring.distance < target.distance) target = ring
+    }
+    return target
   }
 
   reset(): void {

@@ -181,7 +181,7 @@ app.innerHTML = `
         </button>
         <button class="mode-option" type="button" data-multiplayer>
           <span class="mode-option__glyph" aria-hidden="true">02</span>
-          <span><strong>Multiplayer</strong><em>Four pilots on one screen. Use your phones as controllers.</em></span>
+          <span><strong>4 Players</strong><em>Four pilots on one screen. Use your phones as controllers.</em></span>
           <span class="mode-option__arrow" aria-hidden="true">↗</span>
         </button>
         <button class="secondary-action mode-back" type="button" data-close-mode>Back to main menu</button>
